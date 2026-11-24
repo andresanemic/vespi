@@ -6,13 +6,14 @@ import fs, {
 } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Account, Asset, Keypair, Memo, Networks, Operation, TransactionBuilder } from '@stellar/stellar-sdk/base';
+import { Account, Asset, FeeBumpTransaction, Keypair, Memo, Networks, Operation, TransactionBuilder, xdr } from '@stellar/stellar-sdk/base';
 import contributions from '../src/contributions.js';
+import { runConditionMutants } from './mutations.mjs';
 import pinned from './policy.json' with { type: 'json' };
-import { run } from './verify.mjs';
+import { run } from './verifier.mjs';
 
 const { canonicalBytes } = contributions;
 const [requester, contributor, sponsor, other] = Array.from({ length: 4 }, () => Keypair.random());
@@ -37,14 +38,21 @@ function anchor(actor, digest, network, position, edits = {}) {
   const sequence = 100 + 10 * position;
   const operation = Operation.bumpSequence({ bumpTo: String(sequence + 2), source: edits.operationSource });
   const builder = new TransactionBuilder(new Account(source.publicKey(), String(sequence)), {
-    fee: '100', networkPassphrase: passphrase(network), memo: edits.memo ?? Memo.hash(digest),
+    fee: '100', networkPassphrase: passphrase(network), memo: edits.memo?.(digest) ?? Memo.hash(digest),
   }).setTimeout(0);
   for (const op of edits.operations ?? [operation]) builder.addOperation(op);
   const inner = builder.build();
   inner.sign(edits.actorSigner ?? source);
+  edits.actorSignature?.(inner.signatures[0]);
   const payer = edits.payer ?? sponsor;
-  const outer = TransactionBuilder.buildFeeBumpTransaction(payer, edits.fee ?? '100', inner, passphrase(network));
+  let outer = TransactionBuilder.buildFeeBumpTransaction(payer, edits.fee ?? '100', inner, passphrase(network));
+  if (edits.feeBid !== undefined) {
+    const envelope = outer.toEnvelope();
+    envelope.value().tx().fee(xdr.Int64.fromString(edits.feeBid));
+    outer = new FeeBumpTransaction(envelope, passphrase(network));
+  }
   outer.sign(edits.sponsorSigner ?? payer);
+  edits.sponsorSignature?.(outer.signatures[0]);
   return { envelopeXdr: outer.toXDR(), txHash: outer.hash().toString('hex'), sponsor: payer.publicKey() };
 }
 
@@ -67,8 +75,8 @@ function makePackage({ tag = 'Sample', network = TESTNET, signedNetwork = networ
     const digest = sha256(text);
     index.root ??= digest;
     bytes.set(digest, text);
-    const signed = anchor(receipt.actor === other.publicKey() ? other : actor, digest,
-      signedNetwork, position, position === 0 ? editAnchor?.() : undefined);
+    const signer = [requester, contributor, other].find(key => key.publicKey() === receipt.actor) ?? actor;
+    const signed = anchor(signer, digest, signedNetwork, position, editAnchor?.(position));
     const ledger = 300 + position;
     const closedAt = new Date(Date.parse(CLOSE) + 1000 * position).toISOString().replace('.000Z', 'Z');
     const { txHash } = signed;
@@ -92,16 +100,16 @@ async function writePackage(path, bundle) {
   ]);
 }
 
-function horizon(bundles, change = () => ({})) {
+function horizon(bundles, change = () => ({}), respond = (_tx, _options, response) => response) {
   const rows = new Map(bundles.flatMap(bundle => bundle.transactions.map(tx =>
     [host(tx.network) + '/transactions/' + tx.txHash, tx])));
-  return async url => {
+  return async (url, options) => {
     const tx = rows.get(url);
     assert.ok(tx, 'Horizon URL must match an exported transaction on its declared network');
-    return { ok: true, status: 200, json: async () => ({
+    return respond(tx, options, { ok: true, status: 200, json: async () => ({
       successful: true, hash: tx.txHash, ledger: tx.ledger, created_at: tx.closedAt, envelope_xdr: tx.envelopeXdr,
       source_account: tx.actor, fee_account: tx.sponsor, ...change(tx),
-    }) };
+    }) });
   };
 }
 
@@ -110,7 +118,7 @@ const spec = [
   ['Changed receipt', 'receipt-digest-mismatch', { edit: ({ bytes, index }) => {
     bytes.set(index.root, bytes.get(index.root).replace('Sample REQUEST', 'Other REQUEST'));
   } }],
-  ['Changed memo', 'memo-mismatch', { anchor: () => ({ memo: Memo.hash(OTHER_DIGEST) }) }],
+  ['Changed memo', 'memo-mismatch', { anchor: () => ({ memo: () => Memo.hash(OTHER_DIGEST) }) }],
   ['Reordered steps', 'first-not-request', { edit: ({ index, transactions }) => {
     [index.receipts[0], index.receipts[1]] = [index.receipts[1], index.receipts[0]];
     [transactions[0], transactions[1]] = [transactions[1], transactions[0]];
@@ -202,7 +210,7 @@ const additional = [
     await mkdir(join(path, 'policy.json'));
   } }],
   ['File swapped after inspection', 'file-changed', { swapped: true }],
-  ['Directory symlink', 'unsafe-directory', { rootLink: true }],
+  ['Device changed after inspection', 'file-changed', { swapped: 'dev' }],
   ['Unexpected receipt file', 'unexpected-receipt-file', { files: path => writeFile(join(path, 'receipts', 'other.json'), '') }],
   ['Missing receipt file', 'missing-receipt-file', { files: (path, { index }) => unlink(join(path, 'receipts', index.root + '.json')) }],
   ['Invalid JSON', 'invalid-json', { files: path => writeFile(join(path, 'index.json'), '{') }],
@@ -212,9 +220,130 @@ const additional = [
   ['Batch directory misnamed', 'package-root-mismatch', { batch: 'misnamed' }],
   ['Empty batch', 'invalid-batch', { batch: 'empty' }],
   ['Missing command path', 'usage', { args: [] }],
+  ['Multiple command paths', 'usage', { args: ['first', 'second'] }],
+  ['Empty command path', 'usage', { args: [''] }],
+  ['Unsupported expected network', 'usage', { flags: () => ['--network', 'devnet'] }],
+  ['Malformed expected root', 'usage', { flags: () => ['--root', 'abc'] }],
+  ['Wrong expected network', 'expected-network-mismatch', { flags: () => ['--network', 'mainnet'] }],
+  ['Wrong expected root', 'expected-root-mismatch', { flags: () => ['--root', OTHER_DIGEST] }],
+  ['Single directory misnamed', 'package-root-mismatch', { folder: () => OTHER_DIGEST.toUpperCase() }],
+  ['Digest alias misnamed', 'package-root-mismatch', { rootLink: 'junction', alias: OTHER_DIGEST.toUpperCase() }],
+  ['Wrong canonical digest behind alias', 'package-root-mismatch', {
+    folder: () => OTHER_DIGEST, rootLink: 'junction',
+  }],
+  ['Contributor is requester', 'contributor-is-requester', {
+    receipt: kind => kind === 'CONTRIBUTE' ? { actor: requester.publicKey() } : {},
+  }],
+  ['Batch second package missing index', 'unsafe-file', { batch: 'invalid-layout' }],
+  ['Batch second package invalid locally', 'noncanonical-json', { batch: 'invalid-local' }],
+  ['Batch second package invalid on Horizon', 'horizon-mismatch', { batch: 'invalid-horizon' }],
+  ['Batch child junction', 'unsafe-directory', { batch: 'linked-child' }],
+  ['Digest file in batch', 'unsafe-directory', { batch: 'digest-file' }],
+  ['Unexpected folder in batch', 'invalid-batch', { batch: 'unknown-folder' }],
+  ['Receipts junction', 'unsafe-directory', { receiptsLink: 'junction' }],
+  ['Sponsor one millisecond before validFrom', 'sponsor-not-yet-valid', {
+    edit: ({ policy }) => { policy.validFrom = '2026-11-24T16:00:00.001Z'; },
+  }],
+  ['Sponsor one millisecond after expiresAt', 'sponsor-expired', {
+    edit: ({ policy }) => { policy.expiresAt = '2026-11-24T16:00:01.999Z'; },
+  }],
+  ['Sponsor expires at final step', 'sponsor-expired', {
+    edit: ({ policy }) => { policy.expiresAt = '2026-11-24T16:00:02.000Z'; },
+  }],
+  ['Actor signature with correct hint, wrong bytes', 'actor-signature-invalid', {
+    anchor: () => ({ actorSignature: signature => signature.signature(Buffer.alloc(64)) }),
+  }],
+  ['Sponsor signature with correct hint, wrong bytes', 'sponsor-signature-invalid', {
+    anchor: () => ({ sponsorSignature: signature => signature.signature(Buffer.alloc(64)) }),
+  }],
+  ['Signature with incorrect hint', 'actor-signature-invalid', { anchor: () => ({
+    actorSignature: signature => { signature.hint()[0] ^= 1; },
+  }) }],
+  ['Signature shorter than 64 bytes', 'actor-signature-invalid', { anchor: () => ({
+    actorSignature: signature => signature.signature(Buffer.alloc(63)),
+  }) }],
+  ['Policy sponsor is malformed', 'invalid-policy', { edit: ({ policy }) => { policy.sponsor = 'G'; } }],
+  ['Policy maximum is zero', 'invalid-policy', { edit: ({ policy }) => { policy.maxFeeStroops = 0; } }],
+  ['Policy maximum is fractional', 'invalid-policy', { edit: ({ policy }) => { policy.maxFeeStroops = 200.5; } }],
+  ['Policy has an unexpected field', 'invalid-policy', { edit: ({ policy }) => { policy.extra = true; } }],
+  ['Policy starts and ends at the same instant', 'invalid-policy', { edit: ({ policy }) => {
+    policy.expiresAt = policy.validFrom;
+  } }],
+  ['Index version mismatch', 'invalid-index', { edit: ({ index }) => { index.version = 2; } }],
+  ['Index root is not a string', 'invalid-index', { edit: ({ index }) => { index.root = [index.root]; } }],
+  ['Index receipt list is not an array', 'invalid-index', { edit: ({ index }) => { index.receipts = { length: 3 }; } }],
+  ['Index receipt list is too long', 'invalid-index', { edit: ({ index }) => {
+    index.receipts = Array(65).fill(index.receipts[0]);
+  } }],
+  ['Index has an unexpected field', 'invalid-index', { edit: ({ index }) => { index.extra = true; } }],
+  ['Transaction list is not an array', 'transaction-count-mismatch', { edit: bundle => {
+    bundle.transactions = { ...bundle.transactions, length: bundle.transactions.length };
+  }, request: async () => assert.fail('malformed manifest reached Horizon') }],
+  ['Unexpected transaction field', 'invalid-manifest-entry', { edit: ({ transactions }) => { transactions[0].extra = true; } }],
+  ...[
+    ['digest', OTHER_DIGEST], ['txHash', OTHER_DIGEST], ['ledger', 123], ['explorer', 'https://example.org'],
+  ].map(([field, value]) => ['Index ' + field + ' mismatch', 'manifest-mismatch', { edit: ({ index }) => {
+    index.receipts[0][field] = value;
+  } }]),
+  ['Ledger beyond uint32', 'manifest-mismatch', { edit: ({ index, transactions }) => {
+    index.receipts[0].ledger = transactions[0].ledger = 0x100000000;
+  } }],
+  ...[
+    ['kind', 'ACCEPT'], ['account', other.publicKey()],
+  ].map(([field, value]) => ['Receipt index ' + field + ' mismatch', 'receipt-index-mismatch', { edit: ({ index }) => {
+    index.receipts[0][field] = value;
+  } }]),
+  ['Transaction actor mismatch', 'receipt-index-mismatch', { edit: ({ transactions }) => {
+    transactions[0].actor = other.publicKey();
+  } }],
+  ['Transaction manifest sponsor mismatch', 'sponsor-mismatch', { edit: ({ transactions }) => {
+    transactions[0].sponsor = other.publicKey();
+  } }],
+  ['Decreasing close time', 'anchor-order-mismatch', { edit: ({ transactions }) => {
+    transactions[1].closedAt = '2026-11-24T15:59:59Z';
+  } }],
 ];
 
-const source = await readFile(new URL('./verify.mjs', import.meta.url), 'utf8');
+const horizonFields = [
+  ['hash', OTHER_DIGEST], ['ledger', 299], ['envelope_xdr', 'AAAA'],
+  ['source_account', other.publicKey()], ['fee_account', other.publicKey()],
+  ['created_at', '2026-11-24T15:59:59Z'],
+];
+const perStep = [0, 1, 2].flatMap(step => [
+  ...[
+    ['Actor signature', 'actor-signature-invalid', { actorSigner: other }],
+    ['Sponsor signature', 'sponsor-signature-invalid', { sponsorSigner: other }],
+    ['Memo value', 'memo-mismatch', { memo: () => Memo.hash(OTHER_DIGEST) }],
+    ['Memo type', 'memo-mismatch', { memo: digest => Memo.return(digest) }],
+    ['Actor source', 'actor-source-mismatch', { source: other }],
+    ['Fee above cap', 'fee-over-limit', { fee: '101' }],
+    ['Zero fee', 'fee-over-limit', { feeBid: '0' }],
+    ['Forbidden payment', 'operation-not-allowed', { operations: [
+      Operation.payment({ destination: other.publicKey(), asset: Asset.native(), amount: '1' }),
+    ] }],
+    ['Multiple operations', 'operation-not-allowed', { operations: [
+      Operation.bumpSequence({ bumpTo: '800' }), Operation.bumpSequence({ bumpTo: '900' }),
+    ] }],
+    ['Foreign operation source', 'operation-source-mismatch', { operationSource: other.publicKey() }],
+    ['Unauthorized sponsor', 'sponsor-mismatch', { payer: other }],
+  ].map(([label, reason, edits]) => [label + ' at step ' + step, reason, { step, anchor: () => edits }]),
+  ...horizonFields.map(([field, value]) => [
+    'Horizon ' + field + ' at step ' + step, 'horizon-mismatch', { step, reply: () => ({ [field]: value }) },
+  ]),
+  ['Horizon successful at step ' + step, 'transaction-failed', { step, reply: () => ({ successful: false }) }],
+  ['Horizon HTTP 404 at step ' + step, 'transaction-not-found', {
+    step, respond: () => ({ ok: false, status: 404 }),
+  }],
+  ['Horizon HTTP 503 at step ' + step, 'UNAVAILABLE', {
+    step, respond: (_tx, _options, response) => ({ ...response, ok: false, status: 503 }),
+  }],
+  ['Horizon redirect at step ' + step, 'UNAVAILABLE', { step, respond: (_tx, options, response) => {
+    if (options?.redirect === 'error') throw new TypeError('simulated fetch redirect');
+    return response;
+  } }],
+]);
+
+const source = (await readFile(new URL('./verifier.mjs', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 async function loadRun(code, policy = mainnetPolicy) {
   const policyUrl = 'data:application/json,' + encodeURIComponent(JSON.stringify(policy));
   const module = code
@@ -225,16 +354,17 @@ async function loadRun(code, policy = mainnetPolicy) {
 }
 
 async function prepare(work, number, options) {
-  const { network, signedNetwork, edit, files, receipt, anchor: editAnchor, kinds, batch, request, reply } = options;
+  const { network, signedNetwork, edit, files, receipt, anchor: editAnchor, kinds, batch, request, reply, respond } = options;
   let path = join(work, String(number));
   if (options.parent) path = join(path, options.parent, 'package');
-  const bundle = makePackage({ network, signedNetwork, editReceipt: receipt, editAnchor, kinds });
+  const bundle = makePackage({ network, signedNetwork, editReceipt: receipt, kinds,
+    editAnchor: position => position === (options.step ?? 0) ? editAnchor?.() : undefined });
   edit?.(bundle);
   const bundles = [bundle];
+  let target;
   if (batch) {
     await mkdir(path);
-    if (batch !== 'empty') await writePackage(join(path, batch === 'misnamed' ? OTHER_DIGEST : bundle.index.root), bundle);
-    if (batch === 'receipt' || batch === 'transaction' || batch === 'valid') {
+    if (['receipt', 'transaction', 'valid', 'invalid-layout', 'invalid-local', 'invalid-horizon'].includes(batch)) {
       const second = makePackage({ tag: 'Second chain' });
       if (batch === 'receipt') {
         second.bytes.delete(second.index.root);
@@ -250,39 +380,90 @@ async function prepare(work, number, options) {
         second.index.receipts[0].txHash = tx.txHash;
         second.index.receipts[0].explorer = explorer(tx.network, tx.txHash);
       }
-      await writePackage(join(path, second.index.root), second);
       bundles.push(second);
     }
+    if (batch === 'valid') await writeFile(join(path, 'README.md'), '# Sample batch\n');
+    if (batch === 'linked-child') {
+      await writePackage(path + '-target', bundle);
+      await symlink(path + '-target', join(path, bundle.index.root), 'junction');
+    } else if (batch !== 'empty') {
+      for (const item of bundles) {
+        const name = batch === 'misnamed' ? OTHER_DIGEST : options.folder?.(item) ?? item.index.root;
+        await writePackage(join(path, name), item);
+      }
+      const [, last] = [...bundles].sort((a, b) => a.index.root.localeCompare(b.index.root));
+      if (batch === 'invalid-layout') await unlink(join(path, last.index.root, 'index.json'));
+      if (batch === 'invalid-local') {
+        await writeFile(join(path, last.index.root, 'receipts', last.index.root + '.json'), last.bytes.get(last.index.root) + '\n');
+      }
+      if (batch === 'invalid-horizon') target = last.transactions[0];
+      if (batch === 'digest-file') await writeFile(join(path, OTHER_DIGEST), '');
+      if (batch === 'unknown-folder') await mkdir(join(path, 'unpublished'));
+    }
   } else {
+    if (options.folder) path = join(path, options.folder(bundle));
     await writePackage(path, bundle);
     await files?.(path, bundle);
+    if (options.receiptsLink) {
+      const receipts = join(path, 'receipts');
+      await fs.rename(receipts, path + '-receipts');
+      await symlink(path + '-receipts', receipts, options.receiptsLink);
+    }
+  }
+  let mockLink;
+  if (options.fileLink) {
+    const file = join(path, options.fileLink(bundle));
+    const destination = join(work, number + '-target');
+    await fs.rename(file, destination);
+    try {
+      await symlink(destination, file, 'file');
+    } catch (error) {
+      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+      await fs.rename(destination, file);
+      mockLink = file;
+    }
   }
   if (options.rootLink) {
-    const link = path + '-link';
-    await symlink(path, link, 'junction');
+    const link = options.alias ? join(dirname(path), options.alias) : path + '-link';
+    await symlink(path, link, options.rootLink);
     path = link;
   }
-  return { path, args: options.args ?? [
-    ...(batch ? ['--all'] : []), ...(options.offline ? ['--offline'] : []), path,
-  ], request: request ?? horizon(bundles, reply), production: options.production, swapped: options.swapped };
+  return { path, bundles, args: options.args ?? [
+    ...(batch ? ['--all'] : []), ...(options.offline ? ['--offline'] : []), ...(options.flags?.(bundle) ?? []), path,
+  ], request: request ?? horizon(bundles, tx => {
+    if (tx === target) return { ledger: 299 };
+    return options.step === undefined || tx === bundle.transactions[options.step] ? reply?.(tx) : {};
+  }, (tx, requestOptions, response) => tx === bundle.transactions[options.step]
+    ? respond?.(tx, requestOptions, response) ?? response : response),
+  policy: network === MAINNET && !options.production ? mainnetPolicy : pinned, swapped: options.swapped, mockLink };
 }
 
 async function outcome(runVerifier, fixture) {
   const open = fs.open;
+  const lstat = fs.lstat;
   if (fixture.swapped) {
     fs.open = async (...args) => {
       const file = await open(...args);
       const stat = await file.stat();
-      file.stat = async () => Object.assign(stat, { ino: -1 });
+      const field = fixture.swapped === 'dev' ? 'dev' : 'ino';
+      file.stat = async () => Object.assign(stat, { [field]: -1 });
       return file;
     };
-    syncBuiltinESMExports();
   }
+  if (fixture.mockLink) fs.lstat = async path => {
+    const stat = await lstat(path);
+    if (path !== fixture.mockLink) return stat;
+    stat.isFile = () => false;
+    stat.isSymbolicLink = () => true;
+    return stat;
+  };
+  if (fixture.swapped || fixture.mockLink) syncBuiltinESMExports();
   try {
     return await runVerifier(fixture.args, fixture.request);
   } finally {
-    if (fixture.swapped) {
+    if (fixture.swapped || fixture.mockLink) {
       fs.open = open;
+      fs.lstat = lstat;
       syncBuiltinESMExports();
     }
   }
@@ -295,10 +476,30 @@ test('contribution evidence', async t => {
   const cases = [
     ['Valid testnet chain', VALID, {}],
     ['Valid mainnet chain', VALID, { network: MAINNET }],
+    ['Mainnet without package policy', VALID, {
+      network: MAINNET, files: path => unlink(join(path, 'policy.json')),
+    }],
     ['Valid multi-contribution chain', VALID, { kinds: ['REQUEST', 'CONTRIBUTE', 'CONTRIBUTE', 'ACCEPT'] }],
     ['Valid batch', VALID, { batch: 'valid' }],
+    ['Uppercase digest folder', VALID, { folder: bundle => bundle.index.root.toUpperCase() }],
+    ['Uppercase digest batch folders', VALID, { batch: 'valid', folder: bundle => bundle.index.root.toUpperCase() }],
+    ['Matching expected network and root', VALID, { flags: bundle => ['--network', 'testnet', '--root', bundle.index.root] }],
+    ['Package root junction', VALID, { rootLink: 'junction' }],
+    ['Batch root junction', VALID, { batch: 'valid', rootLink: 'junction' }],
+    ['Sponsor valid at exact start', VALID, { edit: ({ policy }) => { policy.validFrom = CLOSE; } }],
+    ['Sponsor valid one millisecond before expiry', VALID, {
+      edit: ({ policy }) => { policy.expiresAt = '2026-11-24T16:00:02.001Z'; },
+    }],
+    ['Receipt dates out of order', VALID, {
+      receipt: kind => kind === 'ACCEPT' ? { createdAt: '2026-11-23T15:59:00.000Z' } : {},
+    }],
+    ['Explicit actor as operation source', VALID, { anchor: () => ({ operationSource: requester.publicKey() }) }],
     ['Offline testnet chain', OFFLINE, { offline: true, request: async () => assert.fail('offline Horizon call') }],
-    ...[...spec, ...additional].map(([label, reason, options]) =>
+    ...[...spec, ...additional, ...perStep, ...[
+      'README.md', 'index.json', 'transactions.json', 'policy.json', 'individual receipt',
+    ].map(file => [file + ' symlink', 'unsafe-file', {
+      fileLink: ({ index }) => file === 'individual receipt' ? join('receipts', index.root + '.json') : file,
+    }])].map(([label, reason, options]) =>
       [label, reason === 'UNAVAILABLE' ? reason : reject(reason), options]),
   ];
   const fixtures = [];
@@ -307,10 +508,23 @@ test('contribution evidence', async t => {
       const fixture = await prepare(work, position, options);
       const actual = await outcome(options.network === MAINNET && !options.production ? localMainnet : run, fixture);
       assert.equal(actual.lines[0], expected);
-      assert.equal(actual.code, expected === 'UNAVAILABLE' ? 2 : expected.startsWith('REJECTED') ? 1 : 0);
-      if (label === 'Valid mainnet chain') assert.match(actual.lines[1], /repository policy/);
+      const code = expected === 'UNAVAILABLE' ? 2 : expected.startsWith('REJECTED') ? 1 : 0;
+      assert.equal(actual.code, code);
       if (expected === OFFLINE) assert.equal(actual.lines[1], 'Horizon was not checked.');
-      fixtures.push({ ...fixture, label, expected });
+      if (actual.code === 0) {
+        for (const { index, transactions } of fixture.bundles) {
+          assert.ok(actual.lines.includes('Network: ' + index.network));
+          assert.ok(actual.lines.includes('Root: ' + index.root));
+          for (const [step, tx] of transactions.entries()) {
+            const { kind, role, account } = index.receipts[step];
+            assert.ok(actual.lines.includes(`${kind} (${role}) ${account} | transaction ${tx.txHash} | sponsor ${tx.sponsor}`));
+          }
+        }
+        if (label === 'Valid mainnet chain') assert.match(actual.lines.join('\n'), /repository policy.*package publisher/);
+        if (label === 'Mainnet without package policy') assert.match(actual.lines.join('\n'), /repository policy/);
+        if (label === 'Valid testnet chain') assert.match(actual.lines.join('\n'), /package publisher/);
+      }
+      fixtures.push({ ...fixture, label, expected, code });
     });
   }
   assert.equal(fixtures.length, cases.length);
@@ -319,15 +533,32 @@ test('contribution evidence', async t => {
     'globalThis.fetch = async () => { throw new Error("simulated outage"); };');
   const sample = fixtures[0].path;
   const missingPolicy = fixtures.find(({ label }) => label === 'Missing policy').path;
-  for (const [flags, path, code, expected] of [
-    [['--offline'], sample, 0, 'CHECKED OFFLINE'],
-    [['--offline'], missingPolicy, 1, 'REJECTED missing-policy'],
-    [[], sample, 2, 'UNAVAILABLE'],
+  const cliViaJunction = join(work, 'verifier-link', 'verify.mjs');
+  await symlink(dirname(cli), dirname(cliViaJunction), 'junction');
+  for (const [entry, flags, path, code, expected] of [
+    [cli, ['--offline', '--network', 'testnet', '--root', fixtures[0].bundles[0].index.root], sample, 0, OFFLINE],
+    [cli, ['--offline'], missingPolicy, 1, 'REJECTED missing-policy'],
+    [cli, [], sample, 2, 'UNAVAILABLE'],
+    [cliViaJunction, ['--offline'], sample, 0, OFFLINE],
   ]) {
-    const result = spawnSync(process.execPath, [mockNetwork, cli, ...flags, path], { encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [mockNetwork, entry, ...flags, path], { encoding: 'utf8' });
     assert.equal(result.status, code, result.stderr + result.stdout);
     assert.equal(result.stdout.split(/\r?\n/)[0], expected);
   }
+  await t.test('CLI and package through symbolic links', async t => {
+    const cliLink = join(work, 'cli-link.mjs');
+    const packageLink = join(work, 'package-link');
+    try {
+      await symlink(cli, cliLink, 'file');
+      await symlink(sample, packageLink, 'dir');
+    } catch (error) {
+      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+      return t.skip('Windows disallows creating native symlinks');
+    }
+    const result = spawnSync(process.execPath, [mockNetwork, cliLink, '--offline', packageLink], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(result.stdout.split(/\r?\n/)[0], OFFLINE);
+  });
 
   const mutations = [];
   const guards = [...source.matchAll(/^[ \t]*check\([\s\S]*?\);\r?$/gm)];
@@ -342,7 +573,7 @@ test('contribution evidence', async t => {
           fixture.expected === reject(reason))));
       let killedBy;
       for (const fixture of candidates) {
-        const mutant = await loadRun(code, fixture.production ? pinned : mainnetPolicy);
+        const mutant = await loadRun(code, fixture.policy);
         if ((await outcome(mutant, fixture)).lines[0] !== fixture.expected) {
           killedBy = fixture.label;
           break;
@@ -353,21 +584,42 @@ test('contribution evidence', async t => {
     }
   });
   assert.equal(mutations.length, guards.length);
+  let conditions;
+  await t.test('condition and coverage mutants', async () => {
+    conditions = await runConditionMutants(source, async (code, candidate) => {
+      const selected = fixtures.filter(({ label }) => label.includes(candidate));
+      assert.ok(selected.length > 0, 'missing mutant fixture: ' + candidate);
+      for (const fixture of selected) {
+        const mutant = await loadRun(code, fixture.policy);
+        const actual = await outcome(mutant, fixture);
+        if (actual.lines[0] !== fixture.expected || actual.code !== fixture.code) return fixture.label;
+      }
+    });
+  });
   if (process.argv.includes('--record')) {
+    const killed = conditions.filter(({ killedBy }) => killedBy).length;
     const result = [
       '# Verifier results',
       '',
       'The suite uses generated accounts and simulated Horizon responses. The mainnet success fixture substitutes only the pinned sponsor public key in memory.',
       '',
+      'CLI tests exercise the process exit code and output through a directory link. The native file-symlink test requires permission to create symlinks. File guards use simulated link metadata on Windows when native symlinks are unavailable.',
+      '',
       '| Case | Output |',
       '| --- | --- |',
       ...fixtures.map(({ label, expected }) => '| ' + label + ' | ' + expected + ' |'),
       '',
-      '## Removed guards',
+      '## Removed guards (' + mutations.length + '/' + guards.length + ' killed)',
       '',
       '| Guard | Test that detects removal |',
       '| --- | --- |',
       ...mutations.map(([guard, label]) => '| ' + guard + ' | ' + label + ' |'),
+      '',
+      '## Condition and coverage mutants (' + killed + '/' + conditions.length + ' killed)',
+      '',
+      '| Mutation | Test or survivor explanation |',
+      '| --- | --- |',
+      ...conditions.map(({ name, killedBy, explanation }) => '| ' + name + ' | ' + (killedBy ?? 'Survived: ' + explanation) + ' |'),
       '',
     ].join('\n');
     await writeFile(new URL('./RESULTS.md', import.meta.url), result);

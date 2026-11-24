@@ -1,0 +1,326 @@
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, open, opendir, realpath } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { FeeBumpTransaction, Keypair, Networks, StrKey } from '@stellar/stellar-sdk/base';
+import contributions from '../src/contributions.js';
+import mainnetPolicy from './policy.json' with { type: 'json' };
+
+const { buildIndexEntry, parseContribution, verifyChain } = contributions;
+const MAINNET = 'stellar:pubnet';
+const TESTNET = 'stellar:testnet';
+const NETWORKS = new Map([
+  [MAINNET, { passphrase: Networks.PUBLIC, horizon: 'https://horizon.stellar.org', explorer: 'public' }],
+  [TESTNET, { passphrase: Networks.TESTNET, horizon: 'https://horizon-testnet.stellar.org', explorer: 'testnet' }],
+]);
+const EXPECTED_NETWORK = new Map([['mainnet', MAINNET], ['testnet', TESTNET]]);
+const DIGEST = /^[0-9a-f]{64}$/;
+const FOLDER_DIGEST = /^[0-9a-f]{64}$/i;
+const MAX_STEPS = 64;
+const MAX_PACKAGES = 128;
+const MANIFEST_LIMIT = 512 * 1024;
+const FILE_LIMIT = 16 * 1024;
+const INDEX_FIELDS = 'version root network receipts';
+const STEP_FIELDS = 'digest kind role account prev txHash ledger explorer';
+const TX_FIELDS = 'digest network txHash ledger closedAt actor envelopeHash envelopeXdr sponsor';
+const POLICY_FIELDS = 'network sponsor maxFeeStroops validFrom expiresAt';
+const SCOPE = 'Work quality, factual claims, account holders’ identities, delivery consent, and attendance are outside scope.';
+
+class Rejected extends Error {}
+class Unavailable extends Error {}
+
+function check(condition, reason) {
+  if (!condition) throw new Rejected(reason);
+}
+
+function hasFields(value, fields) {
+  const keys = fields.split(' ');
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function instant(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)) return NaN;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp)
+    && new Date(timestamp).toISOString() === value.replace(/(?<!\.\d{3})Z$/, '.000Z') ? timestamp : NaN;
+}
+
+async function directory(path) {
+  const stat = await lstat(path).catch(() => null);
+  check(stat?.isDirectory() && !stat.isSymbolicLink(), 'unsafe-directory');
+}
+
+async function names(path, limit, batch = false) {
+  const entries = [];
+  const dir = await opendir(path);
+  for await (const entry of dir) {
+    if (batch && entry.isFile() && !FOLDER_DIGEST.test(entry.name)) continue;
+    check(entries.length < limit, 'too-many-entries');
+    entries.push(entry.name);
+  }
+  return entries.sort();
+}
+
+async function readText(path, limit) {
+  const stat = await lstat(path).catch(() => null);
+  check(stat?.isFile() && !stat.isSymbolicLink(), 'unsafe-file');
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const file = await open(path, flags);
+  try {
+    const opened = await file.stat();
+    check(opened.isFile() && opened.dev === stat.dev && opened.ino === stat.ino, 'file-changed');
+    const chunks = [];
+    for await (const chunk of file.createReadStream({ start: 0, end: limit, autoClose: false })) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    check(bytes.length <= limit, 'file-too-large');
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } finally {
+    await file.close();
+  }
+}
+
+function parseJson(text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Rejected('invalid-json');
+  }
+  // JSON.parse validates the grammar. Track object keys before its last-key-wins behavior can hide one.
+  const scopes = [];
+  for (const [token, key] of text.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}\[\]]/gs)) {
+    if (key !== undefined) {
+      const keys = scopes.at(-1);
+      const decoded = JSON.parse(key);
+      check(!keys.has(decoded), 'duplicate-json-key');
+      keys.add(decoded);
+    } else if (token === '{' || token === '[') {
+      scopes.push(token === '{' ? new Set() : null);
+    } else if (token === '}' || token === ']') {
+      scopes.pop();
+    }
+  }
+  return value;
+}
+
+async function readPolicy(path, network, present) {
+  if (!present) {
+    check(network === MAINNET, 'missing-policy');
+    return mainnetPolicy;
+  }
+  const policy = parseJson(await readText(join(path, 'policy.json'), FILE_LIMIT));
+  check(hasFields(policy, POLICY_FIELDS) && StrKey.isValidEd25519PublicKey(policy.sponsor)
+    && Number.isSafeInteger(policy.maxFeeStroops) && policy.maxFeeStroops > 0
+    && instant(policy.validFrom) < instant(policy.expiresAt), 'invalid-policy');
+  check(policy.network === network, 'policy-network-mismatch');
+  if (network === MAINNET) {
+    check(policy.sponsor === mainnetPolicy.sponsor, 'unauthorized-sponsor');
+    check(policy.maxFeeStroops <= mainnetPolicy.maxFeeStroops
+      && instant(policy.validFrom) >= instant(mainnetPolicy.validFrom)
+      && instant(policy.expiresAt) <= instant(mainnetPolicy.expiresAt), 'mainnet-policy-limit');
+  }
+  return policy;
+}
+
+async function readPackage(path, givenPath, seen, expectedNetwork, expectedRoot) {
+  const files = await names(path, 5);
+  check(files.every(file => ['README.md', 'index.json', 'transactions.json', 'policy.json', 'receipts'].includes(file)),
+    'unexpected-package-file');
+  if (files.includes('README.md')) await readText(join(path, 'README.md'), FILE_LIMIT);
+  const index = parseJson(await readText(join(path, 'index.json'), MANIFEST_LIMIT));
+  const transactions = parseJson(await readText(join(path, 'transactions.json'), MANIFEST_LIMIT));
+  check(hasFields(index, INDEX_FIELDS) && index.version === 1 && typeof index.root === 'string' && DIGEST.test(index.root)
+    && Array.isArray(index.receipts) && index.receipts.length <= MAX_STEPS, 'invalid-index');
+  check(NETWORKS.has(index.network), 'wrong-network');
+  for (const location of new Set([givenPath, path])) {
+    const folder = basename(location);
+    const parentNetwork = EXPECTED_NETWORK.get(basename(dirname(location)).toLowerCase());
+    check(!parentNetwork || index.network === parentNetwork, 'package-network-mismatch');
+    check(!FOLDER_DIGEST.test(folder) || folder.toLowerCase() === index.root, 'package-root-mismatch');
+  }
+  check(!expectedNetwork || index.network === expectedNetwork, 'expected-network-mismatch');
+  check(!expectedRoot || index.root === expectedRoot, 'expected-root-mismatch');
+  check(Array.isArray(transactions) && transactions.length === index.receipts.length, 'transaction-count-mismatch');
+  const network = NETWORKS.get(index.network);
+  for (const [position, step] of index.receipts.entries()) {
+    const tx = transactions[position];
+    check(hasFields(step, STEP_FIELDS) && hasFields(tx, TX_FIELDS), 'invalid-manifest-entry');
+    try {
+      buildIndexEntry({ digest: tx.digest, network: index.network, txHash: tx.txHash, ledger: tx.ledger,
+        envelopeXdr: tx.envelopeXdr, rehearsal: false });
+    } catch {
+      throw new Rejected('invalid-transaction-entry');
+    }
+    check(tx.network === index.network, 'wrong-network');
+    check(step.digest === tx.digest && step.txHash === tx.txHash && step.ledger === tx.ledger
+      && tx.envelopeHash === tx.txHash && tx.ledger <= 0xffffffff
+      && step.explorer === 'https://stellar.expert/explorer/' + network.explorer + '/tx/' + tx.txHash,
+    'manifest-mismatch');
+    check(!seen.receipts.has(step.digest), 'duplicate-receipt');
+    check(!seen.transactions.has(tx.txHash), 'duplicate-transaction');
+    seen.receipts.add(step.digest);
+    seen.transactions.add(tx.txHash);
+  }
+  const receiptsPath = join(path, 'receipts');
+  await directory(receiptsPath);
+  const receipts = await names(receiptsPath, MAX_STEPS);
+  const expected = new Set(index.receipts.map(step => step.digest + '.json'));
+  check(receipts.every(name => expected.has(name)), 'unexpected-receipt-file');
+  check(receipts.length === expected.size, 'missing-receipt-file');
+  const policy = await readPolicy(path, index.network, files.includes('policy.json'));
+  return { index, transactions, network, receiptsPath, policy };
+}
+
+function signedBy(transaction, account) {
+  const key = Keypair.fromPublicKey(account);
+  const hash = transaction.hash();
+  return transaction.signatures.some(signature =>
+    signature.hint().equals(key.signatureHint()) && signature.signature().length === 64
+    && key.verify(hash, signature.signature()));
+}
+
+function verifyEnvelope(receipt, tx, network, policy) {
+  let outer;
+  try {
+    outer = new FeeBumpTransaction(tx.envelopeXdr, network.passphrase);
+  } catch {
+    throw new Rejected('invalid-fee-bump');
+  }
+  const inner = outer.innerTransaction;
+  if (tx.network === MAINNET && outer.hash().toString('hex') !== tx.txHash) {
+    const testnetHash = new FeeBumpTransaction(tx.envelopeXdr, Networks.TESTNET).hash().toString('hex');
+    check(testnetHash !== tx.txHash, 'rehearsal-on-mainnet');
+  }
+  check(outer.hash().toString('hex') === tx.txHash, 'envelope-hash-mismatch');
+  check(inner.memo.type === 'hash' && inner.memo.value.toString('hex') === tx.digest, 'memo-mismatch');
+  check(StrKey.isValidEd25519PublicKey(receipt.actor) && inner.source === receipt.actor, 'actor-source-mismatch');
+  check(signedBy(inner, receipt.actor), 'actor-signature-invalid');
+  check(outer.feeSource === policy.sponsor && tx.sponsor === outer.feeSource, 'sponsor-mismatch');
+  check(outer.feeSource !== receipt.actor, 'sponsor-is-actor');
+  check(signedBy(outer, outer.feeSource), 'sponsor-signature-invalid');
+  const [operation] = inner.operations;
+  check(inner.operations.length === 1 && operation.type === 'bumpSequence', 'operation-not-allowed');
+  check(operation.source === undefined || operation.source === receipt.actor, 'operation-source-mismatch');
+  check(BigInt(outer.fee) > 0n && BigInt(outer.fee) <= BigInt(policy.maxFeeStroops), 'fee-over-limit');
+  const closed = instant(tx.closedAt);
+  check(Number.isFinite(closed), 'invalid-close-time');
+  check(closed >= instant(policy.validFrom), 'sponsor-not-yet-valid');
+  check(closed < instant(policy.expiresAt), 'sponsor-expired');
+}
+
+async function verifyPackage({ index, transactions, network, receiptsPath, policy }) {
+  const receipts = [];
+  for (const [position, step] of index.receipts.entries()) {
+    const text = await readText(join(receiptsPath, step.digest + '.json'), FILE_LIMIT);
+    parseJson(text);
+    let receipt;
+    try {
+      receipt = parseContribution(text);
+    } catch (error) {
+      if (error.message === 'contribution: role must match kind') throw new Rejected('wrong-role');
+      if (error.message === 'contribution: bytes must be canonical') throw new Rejected('noncanonical-json');
+      throw new Rejected('invalid-receipt');
+    }
+    check(createHash('sha256').update(text, 'utf8').digest('hex') === step.digest, 'receipt-digest-mismatch');
+    check(step.role === receipt.role, 'wrong-role');
+    check(step.kind === receipt.kind && step.prev === receipt.prev && step.account === receipt.actor
+      && transactions[position].actor === receipt.actor, 'receipt-index-mismatch');
+    receipts.push(receipt);
+  }
+  const chain = verifyChain(receipts);
+  check(chain.ok, chain.reason);
+  check(receipts.every(receipt => receipt.kind !== 'CONTRIBUTE' || receipt.actor !== receipts[0].actor),
+    'contributor-is-requester');
+  check(chain.chainId === index.root, 'wrong-chain-root');
+  check(receipts.at(-1)?.kind === 'ACCEPT', 'incomplete-chain');
+  for (const [position, tx] of transactions.entries()) {
+    verifyEnvelope(receipts[position], tx, network, policy);
+    const previous = transactions[position - 1];
+    check(!previous || (tx.ledger >= previous.ledger && instant(tx.closedAt) >= instant(previous.closedAt)),
+      'anchor-order-mismatch');
+  }
+}
+
+async function verifyHorizon({ transactions, network }, request) {
+  for (const tx of transactions) {
+    let actual;
+    try {
+      const response = await request(network.horizon + '/transactions/' + tx.txHash, {
+        method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      });
+      check(response.status !== 404, 'transaction-not-found');
+      if (!response.ok) throw new Unavailable();
+      actual = await response.json();
+    } catch (error) {
+      if (error instanceof Rejected) throw error;
+      throw new Unavailable();
+    }
+    if (typeof actual?.successful !== 'boolean') throw new Unavailable();
+    check(actual.successful, 'transaction-failed');
+    check(actual.hash === tx.txHash && actual.envelope_xdr === tx.envelopeXdr
+      && actual.source_account === tx.actor && actual.fee_account === tx.sponsor
+      && actual.ledger === tx.ledger && instant(actual.created_at) === instant(tx.closedAt), 'horizon-mismatch');
+  }
+}
+
+function describePackage({ index, transactions, policy }) {
+  const authority = policy === mainnetPolicy ? 'repository policy (verifier/policy.json)'
+    : index.network === MAINNET ? 'repository policy (verifier/policy.json), narrowed by the package publisher'
+      : 'package publisher (policy.json)';
+  return [
+    'Network: ' + index.network,
+    'Root: ' + index.root,
+    `Sponsor policy: ${authority} | ${policy.maxFeeStroops} stroops per transaction | ${policy.validFrom} to ${policy.expiresAt} UTC`,
+    ...index.receipts.map(({ kind, role, account }, position) => {
+      const { txHash, sponsor } = transactions[position];
+      return `${kind} (${role}) ${account} | transaction ${txHash} | sponsor ${sponsor}`;
+    }),
+  ];
+}
+
+export async function run(args, request = fetch) {
+  try {
+    let parsed;
+    try {
+      parsed = parseArgs({ args, allowPositionals: true, options: {
+        offline: { type: 'boolean' }, all: { type: 'boolean' },
+        network: { type: 'string' }, root: { type: 'string' },
+      } });
+    } catch {
+      throw new Rejected('usage');
+    }
+    const { positionals, values } = parsed;
+    check(positionals.length === 1 && positionals[0].length > 0, 'usage');
+    const expectedNetwork = EXPECTED_NETWORK.get(values.network);
+    check(values.network === undefined || expectedNetwork, 'usage');
+    check(values.root === undefined || FOLDER_DIGEST.test(values.root), 'usage');
+    const expectedRoot = values.root?.toLowerCase();
+    const givenRoot = resolve(positionals[0]);
+    const root = await realpath(givenRoot).catch(() => { throw new Rejected('unsafe-directory'); });
+    await directory(root);
+    const folders = values.all ? await names(root, MAX_PACKAGES, true) : [];
+    check(!values.all || (folders.length > 0 && folders.every(name => FOLDER_DIGEST.test(name))), 'invalid-batch');
+    const paths = values.all ? folders.map(name => join(root, name)) : [root];
+    const seen = { receipts: new Set(), transactions: new Set() };
+    const packages = [];
+    for (const path of paths) {
+      if (values.all) await directory(path);
+      const givenPath = values.all ? join(givenRoot, basename(path)) : givenRoot;
+      packages.push(await readPackage(path, givenPath, seen, expectedNetwork, expectedRoot));
+    }
+    for (const bundle of packages) await verifyPackage(bundle);
+    if (!values.offline) for (const bundle of packages) await verifyHorizon(bundle, request);
+    return { code: 0, lines: [
+      values.offline ? 'CHECKED OFFLINE' : 'VERIFIED',
+      ...(values.offline ? ['Horizon was not checked.'] : []),
+      ...packages.flatMap(describePackage),
+      SCOPE,
+    ] };
+  } catch (error) {
+    if (error instanceof Unavailable) return { code: 2, lines: ['UNAVAILABLE'] };
+    const reason = error instanceof Rejected ? error.message : 'unreadable-package';
+    return { code: 1, lines: ['REJECTED ' + reason] };
+  }
+}
