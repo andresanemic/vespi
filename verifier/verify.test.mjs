@@ -88,6 +88,13 @@ function makePackage({ tag = 'Sample', network = TESTNET, signedNetwork = networ
   return { index, transactions, bytes, policy: { ...(network === MAINNET ? mainnetPolicy : testnetPolicy) } };
 }
 
+function assign(bundle, { signer = requester, network = bundle.index.network, root = bundle.index.root,
+  contributorKey = contributor.publicKey(), raw = false, encoding = 'hex', position = 1 } = {}) {
+  const message = JSON.stringify(['vespi:contribution-assignment:v1:' + network, root, contributorKey]);
+  const signature = raw ? signer.sign(Buffer.from(message)) : signer.signMessage(message);
+  bundle.index.receipts[position].assignment = 'sep53:' + Buffer.from(signature).toString(encoding);
+}
+
 async function writePackage(path, bundle) {
   const { index, transactions, bytes, policy } = bundle;
   await mkdir(join(path, 'receipts'), { recursive: true });
@@ -213,6 +220,19 @@ const additional = [
   ['Device changed after inspection', 'file-changed', { swapped: 'dev' }],
   ['Unexpected receipt file', 'unexpected-receipt-file', { files: path => writeFile(join(path, 'receipts', 'other.json'), '') }],
   ['Missing receipt file', 'missing-receipt-file', { files: (path, { index }) => unlink(join(path, 'receipts', index.root + '.json')) }],
+  ['Delivery permission signed by another account', 'assignment-signature-invalid', { edit: bundle => assign(bundle, { signer: other }) }],
+  ['Delivery permission for another network', 'assignment-signature-invalid', { edit: bundle => assign(bundle, { network: MAINNET }) }],
+  ['Delivery permission for another chain', 'assignment-signature-invalid', { edit: bundle => assign(bundle, { root: OTHER_DIGEST }) }],
+  ['Delivery permission for another contributor', 'assignment-signature-invalid', { edit: bundle => assign(bundle, { contributorKey: other.publicKey() }) }],
+  ['Delivery permission signed as raw bytes', 'assignment-signature-invalid', { edit: bundle => assign(bundle, { raw: true }) }],
+  ['Delivery permission on the request', 'invalid-manifest-entry', { edit: bundle => assign(bundle, { position: 0 }) }],
+  ['Delivery permission on the acceptance', 'invalid-manifest-entry', { edit: bundle => assign(bundle, { position: 2 }) }],
+  ['Empty delivery permission', 'invalid-assignment', { edit: ({ index }) => { index.receipts[1].assignment = ''; } }],
+  ['Null delivery permission', 'invalid-assignment', { edit: ({ index }) => { index.receipts[1].assignment = null; } }],
+  ['Delivery permission without its scheme', 'invalid-assignment', { edit: bundle => {
+    assign(bundle);
+    bundle.index.receipts[1].assignment = bundle.index.receipts[1].assignment.slice(6);
+  } }],
   ['Receipt with a byte-order mark', 'invalid-json', { edit: ({ bytes, index }) => {
     bytes.set(index.root, '﻿' + bytes.get(index.root));
   } }],
@@ -489,6 +509,9 @@ test('contribution evidence', async t => {
     }],
     ['Valid multi-contribution chain', VALID, { kinds: ['REQUEST', 'CONTRIBUTE', 'CONTRIBUTE', 'ACCEPT'] }],
     ['Valid batch', VALID, { batch: 'valid' }],
+    ['Wallet delivery permission', VALID, { edit: bundle => assign(bundle) }],
+    ['Wallet delivery permission in base64', VALID, { edit: bundle => assign(bundle, { encoding: 'base64' }) }],
+    ['Wallet delivery permission on mainnet', VALID, { network: MAINNET, edit: bundle => assign(bundle) }],
     ['Uppercase digest folder', VALID, { folder: bundle => bundle.index.root.toUpperCase() }],
     ['Uppercase digest batch folders', VALID, { batch: 'valid', folder: bundle => bundle.index.root.toUpperCase() }],
     ['Matching expected network and root', VALID, { flags: bundle => ['--network', 'testnet', '--root', bundle.index.root] }],

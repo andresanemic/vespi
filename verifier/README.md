@@ -27,7 +27,9 @@ The verifier checks canonical receipt bytes, SHA-256 memo anchors, distinct
 requester and contributor accounts, a completed receipt chain, duplicate
 receipts and transactions, actor and sponsor signatures, and one actor-sourced
 `bumpSequence` per anchor. The `prev` links give the receipt order regardless of
-receipt dates. Horizon confirms the transaction hash, envelope, accounts,
+receipt dates. When the requester used a wallet, the contribution entry has an `assignment`:
+the requester's SEP-53 signature permitting that account to deliver on that
+chain and network. Packages signed with a passkey have none. Horizon confirms the transaction hash, envelope, accounts,
 success, ledger, and close time. Offline checks use the exported close time.
 Network-bound hashes and signatures reject testnet anchors presented as mainnet.
 Multisig that omits the account master signature is rejected.

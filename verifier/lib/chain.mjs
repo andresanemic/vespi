@@ -29,6 +29,8 @@ const MANIFEST_LIMIT = 512 * 1024;
 const FILE_LIMIT = 16 * 1024;
 const INDEX_FIELDS = 'version root network receipts';
 const STEP_FIELDS = 'digest kind role account prev txHash ledger explorer';
+// SEP-53 signature by the requester, as 64-byte hexadecimal or canonical base64.
+const ASSIGNMENT = /^sep53:(?:([0-9a-f]{128})|([A-Za-z0-9+/]{85}[AQgw]==))$/;
 const TX_FIELDS = 'digest network txHash ledger closedAt actor envelopeHash envelopeXdr sponsor';
 const POLICY_FIELDS = 'network sponsor maxFeeStroops validFrom expiresAt';
 const SCOPE = 'Work quality, factual claims, account holders’ identities, delivery consent, and attendance are outside scope.';
@@ -156,7 +158,8 @@ async function readPackage(path, givenPath, seen, expectedNetwork, expectedRoot)
   const network = NETWORKS.get(index.network);
   for (const [position, step] of index.receipts.entries()) {
     const tx = transactions[position];
-    check(hasFields(step, STEP_FIELDS) && hasFields(tx, TX_FIELDS), 'invalid-manifest-entry');
+    check(hasFields(step, position === 1 && Object.hasOwn(step, 'assignment') ? STEP_FIELDS + ' assignment' : STEP_FIELDS)
+      && hasFields(tx, TX_FIELDS), 'invalid-manifest-entry');
     try {
       buildIndexEntry({ digest: tx.digest, network: index.network, txHash: tx.txHash, ledger: tx.ledger,
         envelopeXdr: tx.envelopeXdr, rehearsal: false });
@@ -189,6 +192,17 @@ function signedBy(transaction, account) {
   return transaction.signatures.some(signature =>
     signature.hint().equals(key.signatureHint()) && signature.signature().length === 64
     && key.verify(hash, signature.signature()));
+}
+
+// A wallet signs the delivery permission as a message. Packages signed with a passkey carry none.
+function verifyAssignment(proof, requester, root, contributor, networkId) {
+  const [, hex, base64] = (typeof proof === 'string' && ASSIGNMENT.exec(proof)) || [];
+  check(hex || base64, 'invalid-assignment');
+  const signature = hex ? Buffer.from(hex, 'hex') : Buffer.from(base64, 'base64');
+  const message = JSON.stringify(['vespi:contribution-assignment:v1:' + networkId, root, contributor]);
+  let valid = false;
+  try { valid = Keypair.fromPublicKey(requester).verifyMessage(message, signature); } catch {}
+  check(valid, 'assignment-signature-invalid');
 }
 
 function verifyEnvelope(receipt, tx, network, policy) {
@@ -244,6 +258,9 @@ async function verifyPackage({ index, transactions, network, receiptsPath, polic
   check(receipts.every(receipt => receipt.kind !== 'CONTRIBUTE' || receipt.actor !== receipts[0].actor),
     'contributor-is-requester');
   check(chain.chainId === index.root, 'wrong-chain-root');
+  if (Object.hasOwn(index.receipts[1] ?? {}, 'assignment')) {
+    verifyAssignment(index.receipts[1].assignment, receipts[0].actor, index.root, receipts[1].actor, index.network);
+  }
   check(receipts.at(-1)?.kind === 'ACCEPT', 'incomplete-chain');
   for (const [position, tx] of transactions.entries()) {
     verifyEnvelope(receipts[position], tx, network, policy);

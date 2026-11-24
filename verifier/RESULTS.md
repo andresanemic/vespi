@@ -11,6 +11,9 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | Mainnet without package policy | VERIFIED |
 | Valid multi-contribution chain | VERIFIED |
 | Valid batch | VERIFIED |
+| Wallet delivery permission | VERIFIED |
+| Wallet delivery permission in base64 | VERIFIED |
+| Wallet delivery permission on mainnet | VERIFIED |
 | Uppercase digest folder | VERIFIED |
 | Uppercase digest batch folders | VERIFIED |
 | Matching expected network and root | VERIFIED |
@@ -81,6 +84,16 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | Device changed after inspection | REJECTED file-changed |
 | Unexpected receipt file | REJECTED unexpected-receipt-file |
 | Missing receipt file | REJECTED missing-receipt-file |
+| Delivery permission signed by another account | REJECTED assignment-signature-invalid |
+| Delivery permission for another network | REJECTED assignment-signature-invalid |
+| Delivery permission for another chain | REJECTED assignment-signature-invalid |
+| Delivery permission for another contributor | REJECTED assignment-signature-invalid |
+| Delivery permission signed as raw bytes | REJECTED assignment-signature-invalid |
+| Delivery permission on the request | REJECTED invalid-manifest-entry |
+| Delivery permission on the acceptance | REJECTED invalid-manifest-entry |
+| Empty delivery permission | REJECTED invalid-assignment |
+| Null delivery permission | REJECTED invalid-assignment |
+| Delivery permission without its scheme | REJECTED invalid-assignment |
 | Receipt with a byte-order mark | REJECTED invalid-json |
 | Index with a byte-order mark | REJECTED invalid-json |
 | Receipt with invalid UTF-8 | REJECTED invalid-utf8 |
@@ -205,7 +218,7 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | policy.json symlink | REJECTED unsafe-file |
 | individual receipt symlink | REJECTED unsafe-file |
 
-## Removed guards (55/55 killed)
+## Removed guards (57/57 killed)
 
 | Guard | Test that detects removal |
 | --- | --- |
@@ -235,6 +248,8 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | duplicate-transaction | Repeated transaction across chains |
 | unexpected-receipt-file | Unexpected receipt file |
 | missing-receipt-file | Missing receipt file |
+| invalid-assignment | Empty delivery permission |
+| assignment-signature-invalid | Delivery permission signed by another account |
 | rehearsal-on-mainnet | Testnet rehearsal relabeled as mainnet |
 | envelope-hash-mismatch | Wrong signing passphrase |
 | memo-mismatch | Changed memo |
@@ -265,7 +280,7 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | usage | Malformed expected root |
 | invalid-batch | Empty batch |
 
-## Condition and coverage mutants (93/98 killed)
+## Condition and coverage mutants (97/102 killed)
 
 | Mutation | Test or survivor explanation |
 | --- | --- |
@@ -276,6 +291,10 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | opened file type | Survived: The original lstat requires a file and the open handle must retain its device and inode. |
 | opened file device | Device changed after inspection |
 | opened file inode | File swapped after inspection |
+| delivery permission only on the contribution | Delivery permission on the request |
+| delivery permission format | Delivery permission without its scheme |
+| delivery permission network | Wallet delivery permission |
+| delivery permission check | Delivery permission signed by another account |
 | byte-order mark kept | Receipt with a byte-order mark |
 | strict UTF-8 | Receipt with invalid UTF-8 |
 | batch filters ordinary files | Valid batch |
