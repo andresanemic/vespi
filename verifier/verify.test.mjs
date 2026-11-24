@@ -13,7 +13,7 @@ import { Account, Asset, FeeBumpTransaction, Keypair, Memo, Networks, Operation,
 import contributions from '../src/contributions.js';
 import { runConditionMutants } from './mutations.mjs';
 import pinned from './policy.json' with { type: 'json' };
-import { run } from './verifier.mjs';
+import { run } from './lib/chain.mjs';
 
 const { canonicalBytes } = contributions;
 const [requester, contributor, sponsor, other] = Array.from({ length: 4 }, () => Keypair.random());
@@ -213,6 +213,14 @@ const additional = [
   ['Device changed after inspection', 'file-changed', { swapped: 'dev' }],
   ['Unexpected receipt file', 'unexpected-receipt-file', { files: path => writeFile(join(path, 'receipts', 'other.json'), '') }],
   ['Missing receipt file', 'missing-receipt-file', { files: (path, { index }) => unlink(join(path, 'receipts', index.root + '.json')) }],
+  ['Receipt with a byte-order mark', 'invalid-json', { edit: ({ bytes, index }) => {
+    bytes.set(index.root, '﻿' + bytes.get(index.root));
+  } }],
+  ['Index with a byte-order mark', 'invalid-json', { files: (path, { index }) => writeFile(join(path, 'index.json'), '﻿' + json(index)) }],
+  ['Receipt with invalid UTF-8', 'invalid-utf8', { files: async (path, { index }) => {
+    const file = join(path, 'receipts', index.root + '.json');
+    await writeFile(file, Buffer.concat([await readFile(file), Buffer.from([0xff])]));
+  } }],
   ['Invalid JSON', 'invalid-json', { files: path => writeFile(join(path, 'index.json'), '{') }],
   ['Escaped duplicate JSON key', 'duplicate-json-key', { files: (path, { index }) =>
     writeFile(join(path, 'index.json'), json(index).replace('"version": 1', '"version": 1, "\\u0076ersion": 1')) }],
@@ -343,12 +351,12 @@ const perStep = [0, 1, 2].flatMap(step => [
   } }],
 ]);
 
-const source = (await readFile(new URL('./verifier.mjs', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
+const source = (await readFile(new URL('./lib/chain.mjs', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 async function loadRun(code, policy = mainnetPolicy) {
   const policyUrl = 'data:application/json,' + encodeURIComponent(JSON.stringify(policy));
   const module = code
-    .replace("'./policy.json'", JSON.stringify(policyUrl))
-    .replace("'../src/contributions.js'", JSON.stringify(import.meta.resolve('../src/contributions.js')))
+    .replace("'../policy.json'", JSON.stringify(policyUrl))
+    .replace("'../../src/contributions.js'", JSON.stringify(import.meta.resolve('../src/contributions.js')))
     .replace("'@stellar/stellar-sdk/base'", JSON.stringify(import.meta.resolve('@stellar/stellar-sdk/base')));
   return (await import('data:text/javascript;base64,' + Buffer.from(module).toString('base64'))).run;
 }
@@ -545,6 +553,12 @@ test('contribution evidence', async t => {
     assert.equal(result.status, code, result.stderr + result.stdout);
     assert.equal(result.stdout.split(/\r?\n/)[0], expected);
   }
+  await t.test('running the library directly never looks like a pass', () => {
+    const direct = spawnSync(process.execPath, [fileURLToPath(new URL('./lib/chain.mjs', import.meta.url)), 'any'], { encoding: 'utf8' });
+    assert.equal(direct.status, 1);
+    assert.match(direct.stdout, /^REJECTED usage/);
+  });
+
   await t.test('CLI and package through symbolic links', async t => {
     const cliLink = join(work, 'cli-link.mjs');
     const packageLink = join(work, 'package-link');

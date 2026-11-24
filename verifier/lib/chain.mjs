@@ -4,8 +4,14 @@ import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FeeBumpTransaction, Keypair, Networks, StrKey } from '@stellar/stellar-sdk/base';
-import contributions from '../src/contributions.js';
-import mainnetPolicy from './policy.json' with { type: 'json' };
+import contributions from '../../src/contributions.js';
+import mainnetPolicy from '../policy.json' with { type: 'json' };
+
+// This is the library. Running it directly must never look like a passing check.
+if (import.meta.main) {
+  console.log('REJECTED usage');
+  process.exit(1);
+}
 
 const { buildIndexEntry, parseContribution, verifyChain } = contributions;
 const MAINNET = 'stellar:pubnet';
@@ -75,7 +81,11 @@ async function readText(path, limit) {
     for await (const chunk of file.createReadStream({ start: 0, end: limit, autoClose: false })) chunks.push(chunk);
     const bytes = Buffer.concat(chunks);
     check(bytes.length <= limit, 'file-too-large');
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    try {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      throw new Rejected('invalid-utf8');
+    }
   } finally {
     await file.close();
   }

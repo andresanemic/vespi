@@ -81,6 +81,9 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | Device changed after inspection | REJECTED file-changed |
 | Unexpected receipt file | REJECTED unexpected-receipt-file |
 | Missing receipt file | REJECTED missing-receipt-file |
+| Receipt with a byte-order mark | REJECTED invalid-json |
+| Index with a byte-order mark | REJECTED invalid-json |
+| Receipt with invalid UTF-8 | REJECTED invalid-utf8 |
 | Invalid JSON | REJECTED invalid-json |
 | Escaped duplicate JSON key | REJECTED duplicate-json-key |
 | Repeated receipt across chains | REJECTED duplicate-receipt |
@@ -262,7 +265,7 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | usage | Malformed expected root |
 | invalid-batch | Empty batch |
 
-## Condition and coverage mutants (91/96 killed)
+## Condition and coverage mutants (93/98 killed)
 
 | Mutation | Test or survivor explanation |
 | --- | --- |
@@ -273,6 +276,8 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | opened file type | Survived: The original lstat requires a file and the open handle must retain its device and inode. |
 | opened file device | Device changed after inspection |
 | opened file inode | File swapped after inspection |
+| byte-order mark kept | Receipt with a byte-order mark |
+| strict UTF-8 | Receipt with invalid UTF-8 |
 | batch filters ordinary files | Valid batch |
 | batch retains digest files | Digest file in batch |
 | testnet requires policy | Missing policy |

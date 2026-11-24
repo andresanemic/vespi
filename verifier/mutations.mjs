@@ -11,6 +11,8 @@ const conditions = [
     'The original lstat requires a file and the open handle must retain its device and inode.'],
   ['opened file device', 'opened.dev === stat.dev', 'true', 'Device changed after inspection'],
   ['opened file inode', 'opened.ino === stat.ino', 'true', 'File swapped after inspection'],
+  ['byte-order mark kept', 'ignoreBOM: true', 'ignoreBOM: false', 'Receipt with a byte-order mark'],
+  ['strict UTF-8', 'fatal: true', 'fatal: false', 'Receipt with invalid UTF-8'],
   ['batch filters ordinary files', 'entry.isFile()', 'false', 'Valid batch'],
   ['batch retains digest files', '!FOLDER_DIGEST.test(entry.name)', 'true', 'Digest file in batch'],
   ['testnet requires policy', "check(network === MAINNET, 'missing-policy')", "check(true, 'missing-policy')", 'Missing policy'],
