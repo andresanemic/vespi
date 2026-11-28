@@ -41,6 +41,15 @@ jobs:
         run: |
           npm ci --prefix verifier
           npm test --prefix verifier
+          receipts=contributions/receipts/mainnet
+          if [ ! -e "$receipts" ] && [ ! -L "$receipts" ]; then
+            echo "No published mainnet package."
+            exit 0
+          fi
+          status=0
+          output=$(node verifier/verify.mjs --offline --all --network mainnet "$receipts") || status=$?
+          printf '%s\n' "$output"
+          [[ "$status" -eq 0 && "${output%%$'\n'*}" == 'CHECKED OFFLINE' ]]
 
   contributions-horizon:
     name: contributions against Horizon

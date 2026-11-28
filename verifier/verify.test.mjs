@@ -559,6 +559,23 @@ test('contribution evidence', async t => {
     });
   }
   assert.equal(fixtures.length, cases.length);
+  await t.test('passing verdict reports delivery permission for the same package with and without it', async () => {
+    const bundle = makePackage();
+    const path = join(work, 'delivery-permission');
+    await writePackage(path, bundle);
+    const args = ['--offline', path];
+    const withoutPermission = await run(args);
+    assign(bundle);
+    await writeFile(join(path, 'index.json'), json(bundle.index));
+    const withPermission = await run(args);
+
+    const permissionLines = ({ lines }) => lines.filter(line => line.startsWith('Delivery permission:'));
+    assert.equal(withoutPermission.code, 0);
+    assert.equal(withPermission.code, 0);
+    assert.deepEqual(permissionLines(withoutPermission), ['Delivery permission: none in package']);
+    assert.deepEqual(permissionLines(withPermission), [`Delivery permission: checked (SEP-53, ${requester.publicKey()})`]);
+  });
+
   const cli = fileURLToPath(new URL('./verify.mjs', import.meta.url));
   const mockNetwork = '--import=data:text/javascript,' + encodeURIComponent(
     'globalThis.fetch = async () => { throw new Error("simulated outage"); };');

@@ -33,7 +33,7 @@ const STEP_FIELDS = 'digest kind role account prev txHash ledger explorer';
 const ASSIGNMENT = /^sep53:(?:([0-9a-f]{128})|([A-Za-z0-9+/]{85}[AQgw]==))$/;
 const TX_FIELDS = 'digest network txHash ledger closedAt actor envelopeHash envelopeXdr sponsor';
 const POLICY_FIELDS = 'network sponsor maxFeeStroops validFrom expiresAt';
-const SCOPE = 'Work quality, factual claims, account holders’ identities, delivery consent, and attendance are outside scope.';
+const SCOPE = 'Work quality, factual claims, account holders’ identities, and attendance are outside scope. Delivery consent is outside scope for packages without signed permission.';
 
 class Rejected extends Error {}
 class Unavailable extends Error {}
@@ -299,6 +299,9 @@ function describePackage({ index, transactions, policy }) {
   return [
     'Network: ' + index.network,
     'Root: ' + index.root,
+    Object.hasOwn(index.receipts[1], 'assignment')
+      ? `Delivery permission: checked (SEP-53, ${index.receipts[0].account})`
+      : 'Delivery permission: none in package',
     `Sponsor policy: ${authority} | ${policy.maxFeeStroops} stroops per transaction | ${policy.validFrom} to ${policy.expiresAt} UTC`,
     ...index.receipts.map(({ kind, role, account }, position) => {
       const { txHash, sponsor } = transactions[position];
