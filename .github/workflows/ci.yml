@@ -36,3 +36,42 @@ jobs:
           npm --prefix demo/sandbox ci
           node --test demo/sandbox/sandbox.test.cjs
           node demo/sandbox/verify.cjs --offline
+      - name: contributions verifier (install, tests, offline CLI)
+        shell: bash
+        run: |
+          npm ci --prefix verifier
+          npm test --prefix verifier
+          receipts=contributions/receipts/mainnet
+          if [ ! -e "$receipts" ] && [ ! -L "$receipts" ]; then
+            echo "No published mainnet package."
+            exit 0
+          fi
+          status=0
+          output=$(node verifier/verify.mjs --offline --all --network mainnet "$receipts") || status=$?
+          printf '%s\n' "$output"
+          [[ "$status" -eq 0 && "${output%%$'\n'*}" == 'CHECKED OFFLINE' ]]
+
+  contributions-horizon:
+    name: contributions against Horizon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify published mainnet packages
+        shell: bash
+        run: |
+          receipts=contributions/receipts/mainnet
+          if [ ! -e "$receipts" ] && [ ! -L "$receipts" ]; then
+            echo "No published mainnet package."
+            exit 0
+          fi
+          npm ci --prefix verifier
+          status=0
+          node verifier/verify.mjs --all --network mainnet "$receipts" || status=$?
+          if [ "$status" -eq 2 ]; then
+            echo "::warning::Horizon unavailable"
+            exit 0
+          fi
+          exit "$status"

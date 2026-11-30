@@ -1,0 +1,15 @@
+{
+  "name": "vespi-contributions-verifier",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test verify.test.mjs",
+    "record": "node verify.test.mjs --record"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "16.4.1"
+  }
+}
