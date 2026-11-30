@@ -100,8 +100,8 @@ const stellarKeys = /\b(?:[GSCXTL][A-Z2-7]{55}|B[A-Z2-7]{57}|M[A-Z2-7]{68}|P[A-Z
 
 function clean(raw: unknown, max: number) {
   if (typeof raw !== 'string') return '';
-  const value = raw.normalize('NFC').replace(/[\p{Cf}\u0000-\u0008\u000b-\u001f\u007f]/gu, '')
-    .replace(links, '').replace(stellarKeys, '').trim();
+  const value = raw.normalize('NFC').replace(/[\p{Cf}\u0000-\u0008\u000b-\u001f\u007f]/gu, ' ')
+    .replace(links, ' ').replace(stellarKeys, ' ').trim();
   const clipped = value.slice(0, max);
   return clipped.replace(/[\uD800-\uDBFF]$/u, '').trimEnd();
 }

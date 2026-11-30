@@ -33,8 +33,8 @@ export default function MobileDashboard({ lang, identity, busy, network, onLeave
     {received?.received && <Link className="mobile-text-action" href={path('vista=aportes&accion=recibi&permiso=borrador')}>{t.received}</Link>}
     <MobileHistory key={identity.account + ':' + network} lang={lang} account={identity.account} network={network} includeEncounters />
     <div className="mobile-dashboard-intro">
-      <Link className="mobile-profile-link" href={withContributionNetwork('/app/perfil/' + identity.account + (lang === 'en' ? '?lang=en' : ''), network)}
-        aria-label={t.profile + ' · ' + identity.displayName}>{identity.displayName}</Link>
+      <Link className="mobile-profile-link" href={withContributionNetwork('/app/perfil/' + identity.account + (lang === 'en' ? '?lang=en' : ''), network)}>
+        <span className="sr-only">{t.profile} · </span>{identity.displayName}</Link>
       <button type="button" className="mobile-text-action" disabled={busy} onClick={onLeave}>{t.leave}</button>
     </div>
   </>;
