@@ -24,7 +24,7 @@ A contribution entry can include an `assignment` with the requester's SEP-53 sig
 
 A passing verdict lists the network, root, accounts and roles, transactions, sponsor, and policy source. Each package also gets `Delivery permission: checked (SEP-53, <account>)`, identifying the signing requester, or `Delivery permission: none in package`. Delivery consent is outside scope for packages without signed permission. Attendance, work quality, factual claims, and account holders' identities are outside scope.
 
-The verifier uses only `@stellar/stellar-sdk/base` from the pinned SDK and Node's `fetch` for Horizon. `npm audit --prefix verifier` reported two high-severity entries (Axios and the SDK that depends on it). The verifier does not load Axios. The audit checks known advisories in the dependency tree. It cannot establish which paths execute or whether the verifier correctly validates evidence.
+The verifier uses only `@stellar/stellar-sdk/base` from the pinned SDK and Node's `fetch` for Horizon. Run `npm audit --omit=dev --prefix verifier` to check known advisories in the installed dependency tree. Evidence validation is covered by the verifier suite.
 
 Run `npm test --prefix verifier` for generated chains and simulated Horizon.
 Run `npm run record --prefix verifier` to reproduce [RESULTS.md](RESULTS.md).
