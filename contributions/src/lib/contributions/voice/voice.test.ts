@@ -376,12 +376,12 @@ test('voice removes links and Stellar keys even when the source contains them', 
   const { handler } = fixture({
     transcription: async () => ({ text: `Madrid Ana $10 ${unsafe}` }),
     extraction: async () => ({
-      flagged: false, reason: null, type: '', title: `Título ${unsafe}`, summary: `Resumen $10 ${unsafe}`,
+      flagged: false, reason: null, type: '', title: `Título A\u200bB ${unsafe}`, summary: `Resumen $10 ${unsafe}`,
       where: unsafe, otherName: a.secret(), contributions: [{ from: 'a', text: `Aporte ${unsafe}` }],
     }),
   });
   assert.deepEqual(await (await handler(request({ path: 'encounter' }))).json(), { draft: {
-    type: '', title: 'Título', summary: 'Resumen $10', contributions: [{ from: 'a', text: 'Aporte' }],
+    type: '', title: 'Título A B', summary: 'Resumen $10', contributions: [{ from: 'a', text: 'Aporte' }],
   } });
 });
 

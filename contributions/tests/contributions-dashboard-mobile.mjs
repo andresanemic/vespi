@@ -83,6 +83,7 @@ try {
   await page.getByRole('heading', { name: 'Mis aportes' }).waitFor();
   const remembered = await page.evaluate(() => JSON.parse(localStorage.getItem('vespi-contributions:identity:v1')));
   assert.deepEqual(remembered, { account, displayName: 'Participante' });
+  await page.getByRole('link', { name: 'Mi perfil · Participante', exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: /Charla de Yerko/ }).count(), 0);
   await page.goto(origin + '/app/evento/yerko', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Abrir presentación (PDF)' }).waitFor();
