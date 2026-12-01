@@ -1,5 +1,52 @@
 # Changelog
 
+## Instawards Chile · Week 3
+
+November 30–December 1, 2026 · Evidence checked through December 1
+
+Last week, Andrés Peña and Francisco Toro recorded a three-step contribution on Stellar mainnet. This week we published the files and a verifier so someone else can check that record against Stellar. Juan Carlos did so from a clean checkout and posted his result. The check establishes what was signed and recorded; it cannot decide whether the contribution was useful.
+
+### Added
+
+- **Independent verification.** After installing dependencies, one command checks the published receipt package against Stellar Horizon: signatures and roles, receipt hashes and chain order, transaction status and memos, repeated transactions, and sponsor rules. A clean checkout of tag `verifier-2026-11-30` returned `VERIFIED` for the team's Week 2 REQUEST → CONTRIBUTE → ACCEPT chain. [Instructions and source](https://github.com/andresanemic/vespi/tree/verifier-2026-11-30/verifier) · [mainnet result page](https://vespi.xyz/app/cadena/994fb550c6fa11280b2d30228a956e8d75bd836c9ead3d77973caa71b6fa6886?network=mainnet).
+- **Failure tests.** The sprint's first 18 adverse cases produced 17 rejections and one `UNAVAILABLE` when Horizon could not answer. The [published results](https://github.com/andresanemic/vespi/blob/verifier-2026-11-30/verifier/RESULTS.md) also list further tests. Checking only the local package returns `CHECKED OFFLINE`, never an online `VERIFIED`.
+- **Three-system CI.** Node 24 checks passed on Linux, macOS and Windows. The [post-merge run on master](https://github.com/andresanemic/vespi/actions/runs/46429098338) also checked the reference package against Horizon.
+
+### Fixed
+
+- The public profile link has an accessible name. The voice filter no longer joins words when removing unsupported characters. Both CodeQL alerts were marked fixed on master in the [post-merge scan](https://github.com/andresanemic/vespi/actions/runs/46429097762).
+
+### Independent reproduction
+
+Juan Carlos, who is outside Vespi's development team and Tellus, followed the public instructions on Windows 10. He reported his checkout tag, Node 22.18.0, `VERIFIED` output, a rejected altered receipt, and his test results in [issue #3](https://github.com/andresanemic/vespi/issues/3#issuecomment-7316860421). His run took 3 minutes 20 seconds. Node 22 differed from our documented Node 24 environment, so his report records that limitation. This reproduction brings forward one Week 4 acceptance criterion; it is not an assessment of the contribution's usefulness.
+
+### Existing-wallet test
+
+Andrés used Varial in an isolated local build to activate his account and sign a REQUEST on Stellar testnet. [Activation](https://horizon-testnet.stellar.org/transactions/13fd7773dd9fb9a03740aad5658b4d29cd4cafe1bd34ae8e3634bf06274e2518) and [REQUEST](https://horizon-testnet.stellar.org/transactions/89f23a229e0a9ce2e97d0ab117bb7d22fcd9ca8bb4d4c0a70f7a69276bda8120) were confirmed; the request memo matches its receipt digest. This is one testnet step, not a complete pilot chain. Production wallet integration is tracked separately under Week 4.
+
+### Progress vs Week 2
+
+| Area | Week 2 | Week 3 evidence |
+| --- | --- | --- |
+| Mainnet record | The team's signed reference chain and public receipts | The same chain returned `VERIFIED` from a clean checkout |
+| Independent check | Exported package and result page | Public verifier, instructions and Juan Carlos's issue report |
+| Bad evidence | No published adverse-case ledger | 17 rejections and one `UNAVAILABLE`, with offline checks labelled separately |
+| Existing wallet | Feasibility work on testnet | Varial activated an account and signed a testnet REQUEST locally |
+
+### Blockers and lessons
+
+- The verifier can confirm agreement between signed receipts, the published package and Stellar. It cannot confirm a person's identity, the truth of a statement or whether the help mattered. That last judgment remains with people.
+- The Vercel preview built, but its sponsored testnet activation lacked the required configuration. The isolated local build let us test an actual wallet signature on testnet; it did not establish production behavior.
+
+### Next
+
+Week 4's pilot asks three distinct organizer–contributor pairs from the Stellar community to complete the flow on mainnet, an outside organizer to assess a finished receipt's usefulness, and a final tagged release and acceptance report. None is counted as completed here. Andrés and Juan Carlos also completed a separate real mainnet chain; because Andrés is on the team, it does not automatically count among the three external pairs.
+
+### Links
+
+- Video: [Week 3 video, posted natively on X](https://x.com/andresanemic/status/2127852284453241113)
+- X post: [https://x.com/andresanemic/status/2127852284453241113](https://x.com/andresanemic/status/2127852284453241113)
+
 ## Instawards Chile · Week 2
 
 November 23–25, 2026
