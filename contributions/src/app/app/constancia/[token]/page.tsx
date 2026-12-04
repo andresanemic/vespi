@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import ThemeSwitch from '@/components/ThemeSwitch';
 import AppBrand from '../../AppBrand';
+import NetworkBadge from '../../NetworkBadge';
 import AppFooter from '../../AppFooter';
 import { createEncounterRegistry } from '@/lib/contributions/encounter-registry';
 import { isEncounterFingerprint, isEncounterId } from '@/lib/contributions/encounters';
@@ -57,17 +58,13 @@ export default async function EncounterProof({ params, searchParams }: ProofProp
   return <main className="mobile-contributions mobile-compact" lang={english ? 'en' : 'es'}>
     <header className="mobile-top">
       <AppBrand />
+      <NetworkBadge lang={english ? 'en' : 'es'} network={network} />
       <div className="mobile-settings">
         <Link href={switchLanguage} aria-label={t('Read in English', 'Leer en español')}>{english ? 'ES' : 'EN'}</Link>
         <ThemeSwitch lang={english ? 'en' : 'es'} />
       </div>
     </header>
     <div className="mobile-sheet">
-      <div className="mobile-network" data-mainnet={mainnet || undefined}>
-        <span className="mobile-network-label">{mainnet && <span className="mobile-network-dot" aria-hidden="true" />}
-          {mainnet ? 'Mainnet' : 'Testnet'}
-        </span>
-      </div>
       <section className="mobile-content">
         <h1>{t('Constancia de colaboración', 'Collaboration receipt')}</h1>
         <p>{row.draft.b ? t('Dos participantes confirmaron la misma versión del encuentro.', 'Two participants confirmed the same version of the encounter.') : t('El autor firmó su propia declaración.', 'The author signed their own statement.')}</p>

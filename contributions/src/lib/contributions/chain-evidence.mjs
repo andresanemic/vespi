@@ -3,6 +3,7 @@ import { FeeBumpTransaction, Keypair } from '@stellar/stellar-sdk/base';
 import { buildIndexEntry, contributionDigest, parseContribution, verifyChain } from './kernel/contributions.js';
 import { contributionNetwork } from './network.ts';
 import { focusAttendance, focusRoot } from './focus-event.ts';
+import { assignmentAuthorization, assignmentBytes, openAssignmentBytes, verifyAuthorization } from './message-authorization.ts';
 
 /** @typedef {import('./network').ContributionNetwork} Network */
 /** @typedef {(path: string) => Promise<Response>} Read */
@@ -41,10 +42,10 @@ export function verifyEvidenceReceipt(digest, bytes, rawIndex, network) {
     contributionDigest(receipt) !== digest || index.digest !== digest) throw new Error('receipt digest mismatch');
   if (index.network !== contributionNetwork(network).id) throw new Error('receipt network mismatch');
   const envelope = verifyEnvelope(receipt, index, network);
-  return { bytes, receipt, index, sponsor: envelope.feeSource };
+  return { bytes, receipt, index, sponsor: envelope.feeSource, fee: envelope.fee };
 }
 
-/** @typedef {ReturnType<typeof verifyEvidenceReceipt>} EvidenceReceipt */
+/** @typedef {ReturnType<typeof verifyEvidenceReceipt> & { assignment?: string }} EvidenceReceipt */
 
 /** @param {Read} read @param {string} root @param {Network} network */
 export async function readEvidenceChain(read, root, network) {
@@ -72,7 +73,8 @@ export async function readEvidenceChain(read, root, network) {
     if (raw.status === 404 || index.status === 404) return /** @type {const} */ ({ state: 'pending' });
     try {
       const entry = verifyEvidenceReceipt(next, Buffer.from(await raw.arrayBuffer()), await index.json(), network);
-      entries.push(entry);
+      const assignment = index.headers.get('X-Vespi-Assignment');
+      entries.push({ ...entry, ...(assignment !== null && { assignment }) });
       next = entry.receipt.prev;
     } catch (error) {
       throw new Error('receipt ' + next + ': ' + (error instanceof Error ? error.message : String(error)));
@@ -83,6 +85,14 @@ export async function readEvidenceChain(read, root, network) {
   const result = verifyChain(receipts);
   if (!result.ok || result.chainId !== root || receipts.at(-1)?.kind !== 'ACCEPT') {
     throw new Error('chain verification failed: ' + (result.reason ?? 'root or final step mismatch'));
+  }
+  for (const [position, { receipt, assignment }] of entries.entries()) {
+    if (assignment === undefined) continue;
+    const proof = assignmentAuthorization(assignment);
+    const networkId = contributionNetwork(network).id;
+    const message = proof?.mode === 'open' ? openAssignmentBytes(networkId, root) : assignmentBytes(networkId, root, receipt.actor);
+    if (position !== 1 || receipt.kind !== 'CONTRIBUTE' || proof?.scheme !== 'sep53' ||
+      !verifyAuthorization(receipts[0].actor, message, proof.signature, proof.scheme)) throw new Error('invalid delivery authorization');
   }
   return /** @type {const} */ ({ state: 'complete', entries });
 }

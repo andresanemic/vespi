@@ -5,6 +5,7 @@ import { focusEvent, focusRoot, focusSignPath } from '@/lib/contributions/focus-
 import AppBrand from '../../AppBrand';
 import AppFooter from '../../AppFooter';
 import '../../mobile.css';
+import '../../shell/shell.css';
 
 export const metadata: Metadata = {
   title: focusEvent.copy.es.title + ' · Vespi',
@@ -15,7 +16,7 @@ export default async function FocusGroupPage({ searchParams }: { searchParams: P
   const en = (await searchParams).lang === 'en';
   const lang = en ? 'en' : 'es';
   const copy = focusEvent.copy[lang];
-  return <main className="mobile-contributions focus-event-page" lang={lang}>
+  return <main className="mobile-contributions focus-event-page v-ingreso v-satelite" lang={lang}>
     <header className="mobile-top">
       <AppBrand />
       <div className="mobile-settings">

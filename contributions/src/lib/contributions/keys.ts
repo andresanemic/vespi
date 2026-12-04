@@ -105,13 +105,23 @@ export async function unlockPasskey({ rpId, credentialId }: {
 export type Signer = {
   publicKey: string;
   sign(hash: Uint8Array): Promise<Uint8Array>;
+  wallet?: WalletSigning;
 };
+
+export type WalletSigning = {
+  signTransaction(tx: Transaction): Promise<void>;
+  signMessage(message: Uint8Array): Promise<string>;
+  disconnect(): void;
+};
+
+export class WalletError extends Error {}
 
 export function signerFromKeypair(kp: Keypair): Signer {
   return { publicKey: kp.publicKey(), sign: async (hash) => kp.sign(Buffer.from(hash)) };
 }
 
 export async function signTransaction(tx: Transaction, signer: Signer): Promise<void> {
+  if (signer.wallet) return signer.wallet.signTransaction(tx);
   const signature = await signer.sign(tx.hash());
   tx.addSignature(signer.publicKey, Buffer.from(signature).toString('base64'));
 }

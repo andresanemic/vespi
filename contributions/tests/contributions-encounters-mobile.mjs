@@ -1,3 +1,4 @@
+import { chooseLanguage } from './fixtures/choose-language.mjs';
 // Chromium uses real passkeys and signatures. The application's HTTP endpoints and Horizon are fixtures.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -144,10 +145,14 @@ try {
   let releaseStyle;
   const delayedStyle = new Promise(resolve => { releaseStyle = resolve; });
   await header.route('**/meridian-front.css', async route => { await delayedStyle; await route.continue(); });
-  await header.goto(origin + '/app', { waitUntil: 'domcontentloaded' });
+  // Rediseño week 4: encounters left the app, so `/app` is no longer their home. Their old links
+  // (here «Cómo funciona») still open the original screens, and those keep their own «Inicio».
+  await header.goto(origin + '/app?vista=como', { waitUntil: 'domcontentloaded' });
   await header.locator('.meridian-entry').waitFor({ state: 'visible' });
-  assert.equal(await header.getByRole('heading', { name: 'Registra y comparte aportes' }).isVisible(), false, 'Unstyled app is hidden');
+  assert.equal(await header.getByRole('heading', { name: 'Cómo funciona Vespi Contributions' }).isVisible(), false, 'Unstyled app is hidden');
   releaseStyle();
+  await header.getByRole('heading', { name: 'Cómo funciona Vespi Contributions' }).waitFor();
+  await header.getByRole('button', { name: '← Volver al inicio' }).click();
   await header.getByRole('heading', { name: 'Registra y comparte aportes' }).waitFor();
   await header.unroute('**/meridian-front.css');
   const appBackground = () => header.locator('.meridian-body').evaluate(el => getComputedStyle(el).backgroundColor);
@@ -156,10 +161,11 @@ try {
   await header.getByRole('button', { name: dark ? 'Cambiar al tema claro' : 'Cambiar al tema oscuro' }).click();
   assert.notEqual(await appBackground(), originalBackground, 'The app palette changes along with the theme');
   await header.getByRole('button', { name: dark ? 'Cambiar al tema oscuro' : 'Cambiar al tema claro' }).click();
-  assert.equal(await header.evaluate(() => window.gardenEntrances), 1);
+  // The garden reveal runs only when the encounter app opens on its home; opened from «Cómo funciona» it never repeats.
+  assert.ok(await header.evaluate(() => window.gardenEntrances) <= 1);
   for (const lang of ['es', 'en']) {
     if (lang === 'en') {
-      await header.getByRole('button', { name: 'Read in English' }).click();
+      await chooseLanguage(header, 'en');
       await header.getByRole('heading', { name: 'Record and share contributions' }).waitFor();
     }
     const bar = await header.locator('.topbar').boundingBox();
@@ -193,19 +199,19 @@ try {
       await header.keyboard.press('Escape');
       await menu.waitFor({ state: 'hidden' });
       assert.ok(await toggle.evaluate(element => element.getRootNode().activeElement === element));
-      await header.getByRole('button', { name: lang === 'Menu' ? 'Leer en español' : 'Read in English' }).click();
+      await header.getByRole('combobox', { name: lang === 'Menu' ? 'Language' : 'Idioma', exact: true }).selectOption(lang === 'Menu' ? 'es' : 'en');
     }
   }
   await header.close();
   const [a, b, c] = await Promise.all([newParticipant('Autora'), newParticipant('Invitada'), newParticipant('Otra cuenta')]);
   for (const [page, name] of [[b, 'Invitada'], [c, 'Otra cuenta']]) {
-    await page.goto(origin + '/app', { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/app?vista=como', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Menú', exact: true }).click();
     await page.getByRole('navigation').getByRole('button', { name: 'Crear cuenta', exact: true }).click();
     await createPasskey(page, name);
   }
-  await a.goto(origin + '/app', { waitUntil: 'domcontentloaded' });
-  await a.getByRole('heading', { name: 'Registra y comparte aportes' }).waitFor();
+  await a.goto(origin + '/app?vista=como', { waitUntil: 'domcontentloaded' });
+  await a.getByRole('heading', { name: 'Cómo funciona Vespi Contributions' }).waitFor();
   assert.equal(await a.evaluate(() => document.documentElement.scrollWidth), 375);
   if (voiceEnabled) {
     await a.getByRole('button', { name: 'Menú', exact: true }).click();
@@ -245,10 +251,10 @@ try {
   await a.getByRole('heading', { name: '¿Qué aportó cada persona?' }).waitFor();
   await a.waitForFunction(() => window.scrollY <= 2);
   await a.locator('[data-cfield="text"]').first().fill('Presenté un contacto.');
-  await a.getByRole('button', { name: 'Read in English' }).click();
+  await chooseLanguage(a, 'en');
   await a.getByRole('heading', { name: 'What did each person contribute?' }).waitFor();
   assert.equal(await a.locator('[data-cfield="text"]').first().inputValue(), 'Presenté un contacto.');
-  await a.getByRole('button', { name: 'Leer en español' }).click();
+  await chooseLanguage(a, 'es');
   await a.getByRole('button', { name: /Añadir otro aporte/ }).click();
   await a.locator('[data-cfield="text"]').last().fill('Compartió una referencia.');
   await a.reload({ waitUntil: 'domcontentloaded' });
@@ -273,7 +279,10 @@ try {
   await a.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await a.getByRole('button', { name: 'Copiar enlace' }).click();
   const shared = await a.evaluate(() => navigator.clipboard.readText());
-  assert.equal(shared, a.url());
+  const copiedUrl = new URL(shared), current = new URL(a.url());
+  copiedUrl.searchParams.sort();
+  current.searchParams.sort();
+  assert.equal(copiedUrl.href, current.href);
   await a.getByRole('heading', { name: 'Enlace listo para compartir' }).waitFor();
   assert.equal(await a.getByRole('button', { name: 'Confirmar encuentro' }).count(), 0);
   assert.equal(postsToStellar, 0);
@@ -292,11 +301,13 @@ try {
   await b.getByText('Compartió una referencia.', { exact: true }).waitFor();
   assert.equal(await b.getByText('Confirmado por ambos', { exact: true }).count(), 0);
   const invitation = b.url();
-  await b.getByRole('button', { name: 'Read in English' }).click();
+  await chooseLanguage(b, 'en');
   await b.getByText('Autora invited you to review this encounter.', { exact: true }).waitFor();
   await b.getByRole('button', { name: 'Confirm encounter' }).waitFor();
-  assert.equal(b.url(), invitation);
-  await b.getByRole('button', { name: 'Leer en español' }).click();
+  const englishInvitation = new URL(invitation);
+  englishInvitation.searchParams.set('lang', 'en');
+  assert.equal(b.url(), englishInvitation.href);
+  await chooseLanguage(b, 'es');
   await b.getByRole('button', { name: 'Confirmar encuentro' }).click();
   assert.equal(encounters.values().next().value.confirmed, false);
   await b.getByRole('button', { name: 'Firmar y confirmar' }).click();
@@ -390,29 +401,18 @@ try {
     if (searchParams.has('id')) return json(route, { ok: true, encounter: historyRows.find(record => record.id === searchParams.get('id')) });
     return json(route, { ok: true, cursor: '0', entries: historyRows });
   });
-  await historyPage.goto(origin + '/app', { waitUntil: 'domcontentloaded' });
-  await historyPage.getByRole('heading', { name: 'Me toca actuar' }).waitFor();
-  await historyPage.getByRole('button', { name: 'Menú', exact: true }).click();
-  await historyPage.getByRole('navigation').getByRole('button', { name: 'Mis aportes', exact: true }).click();
+  // Rediseño week 4: «Mis aportes» lists signed contributions only; encounter records stay out of the
+  // app and each one still opens from its own link.
+  await historyPage.goto(origin + '/app?vista=aportes', { waitUntil: 'domcontentloaded' });
   await historyPage.getByRole('heading', { name: 'Mis aportes', level: 1 }).waitFor();
-  await historyPage.getByRole('heading', { name: 'Te toca firmar', exact: true }).waitFor();
-  await historyPage.getByText('Revisión de Sofía', { exact: true }).waitFor();
-  await historyPage.getByText('Cambios del equipo', { exact: true }).waitFor();
-  await historyPage.getByRole('heading', { name: 'Esperas a otra persona', exact: true }).waitFor();
-  await historyPage.getByText('Pendiente de Ana', { exact: true }).waitFor();
-  assert.equal(await historyPage.getByRole('link', { name: 'Ver registro', exact: true }).count(), historyRows.length);
-  assert.equal(await historyPage.locator('.mobile-history article').filter({ hasText: 'Privado' }).count(), historyRows.length);
-  const oldRecord = historyPage.getByRole('article').filter({ hasText: 'Apunte del lunes' }).getByRole('link', { name: 'Ver registro' });
-  await oldRecord.scrollIntoViewIfNeeded();
-  const scroll = await historyPage.evaluate(() => window.scrollY);
-  assert.ok(scroll > 30, 'The archive is long enough to verify scroll restoration');
-  await oldRecord.click();
+  await historyPage.getByText('No tienes acciones pendientes.', { exact: true }).waitFor();
+  assert.equal(await historyPage.getByText('Revisión de Sofía', { exact: true }).count(), 0);
+  assert.equal(await historyPage.getByRole('link', { name: 'Ver registro', exact: true }).count(), 0);
+  const oldRecord = historyRows.find(record => record.title === 'Apunte del lunes');
+  await historyPage.goto(origin + '/app?encuentro=' + oldRecord.id, { waitUntil: 'domcontentloaded' });
   await historyPage.getByRole('heading', { name: 'Apunte del lunes', level: 1 }).waitFor();
   await historyPage.getByText('Declaración personal', { exact: true }).waitFor();
-  await historyPage.goBack();
-  await historyPage.getByRole('heading', { name: 'Mis aportes', level: 1 }).waitFor();
-  await historyPage.waitForFunction(position => Math.abs(window.scrollY - position) <= 2, scroll);
-  console.log('Meridian: responsive menu, draft and language, one artwork reveal, directed and one-use invitations, virtual passkeys, explicit confirmation and Stellar fixture.');
+  console.log('Meridian (old links): responsive menu, draft and language, one artwork reveal, directed and one-use invitations, virtual passkeys, explicit confirmation and Stellar fixture.');
 } finally {
   await browser.close();
 }

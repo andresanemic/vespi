@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "root": "9c15a650b4fce06481061e5d37fb75809e69552d48711d626b70a18f59bf708a",
+  "network": "stellar:pubnet",
+  "receipts": [
+    {
+      "digest": "9c15a650b4fce06481061e5d37fb75809e69552d48711d626b70a18f59bf708a",
+      "kind": "REQUEST",
+      "role": "requester",
+      "account": "GAZM7COPXMWYUVHDERJFPKJQNZCUK63UQ34RDIJMHLX7336EGH6SR6AP",
+      "prev": null,
+      "txHash": "7a0a1d526740c44127977e405a2485c94b8085b1ac6e2087a15ed5e5c27b13df",
+      "ledger": 65806745,
+      "explorer": "https://stellar.expert/explorer/public/tx/7a0a1d526740c44127977e405a2485c94b8085b1ac6e2087a15ed5e5c27b13df"
+    },
+    {
+      "digest": "ad58697c8ddbdd7f0bc7596ca3044f351c9e3cad8e1afc067b97e44099d6fbe2",
+      "kind": "CONTRIBUTE",
+      "role": "contributor",
+      "account": "GDCL6A3MHCKPD3M2G3NEAIDNNWWM3OUIN5YIDOZ4FZDOAJFB4PYRHIWU",
+      "prev": "9c15a650b4fce06481061e5d37fb75809e69552d48711d626b70a18f59bf708a",
+      "txHash": "11268d195a39e77ba536244397485dfbd89eb49a78cb939de038264635a81ab8",
+      "ledger": 65806927,
+      "explorer": "https://stellar.expert/explorer/public/tx/11268d195a39e77ba536244397485dfbd89eb49a78cb939de038264635a81ab8"
+    },
+    {
+      "digest": "a94840108def7d8619ff9bc4f1b262f1b6bfe52a0939faea4a83ba3409542ff7",
+      "kind": "ACCEPT",
+      "role": "requester",
+      "account": "GAZM7COPXMWYUVHDERJFPKJQNZCUK63UQ34RDIJMHLX7336EGH6SR6AP",
+      "prev": "ad58697c8ddbdd7f0bc7596ca3044f351c9e3cad8e1afc067b97e44099d6fbe2",
+      "txHash": "27de87161a1d32f22362fd81ca50a1e6ca694b3a445a98041a5e392efe7a04ce",
+      "ledger": 65808381,
+      "explorer": "https://stellar.expert/explorer/public/tx/27de87161a1d32f22362fd81ca50a1e6ca694b3a445a98041a5e392efe7a04ce"
+    }
+  ]
+}

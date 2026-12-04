@@ -448,8 +448,8 @@ export default function EncountersApp({ encounterId, initialView = 'home' }: {
       <header className="enc-top">
         <span>Stellar testnet</span>
         <div className="mobile-settings">
-          <button type="button" onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
-            aria-label={lang === 'es' ? 'Read in English' : 'Leer en español'}>{lang === 'es' ? 'EN' : 'ES'}</button>
+          <select aria-label={lang === 'es' ? 'Idioma' : 'Language'} value={lang} onChange={event => { if (event.target.value !== lang) setLang(event.target.value === 'es' ? 'es' : 'en'); }}>
+            <option value="es" lang="es">ES</option><option value="en" lang="en">EN</option></select>
           <ThemeSwitch lang={lang} />
         </div>
       </header>

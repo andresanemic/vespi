@@ -13,8 +13,7 @@ const captures = process.env.VESPI_CAPTURES;
 const repository = process.env.VESPI_FIXTURE_REPOSITORY === '1' ? fixtureRepository : null;
 const { root, records, accept } = chainFixture('mainnet');
 const path = '/app/cadena/' + root;
-const browser = await chromium.launch({ executablePath: process.env.VESPI_CHROMIUM,
-  args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] });
+const browser = await chromium.launch({ executablePath: process.env.VESPI_CHROMIUM });
 const violations = [];
 const errors = [];
 
@@ -24,7 +23,7 @@ async function phone(width, height, theme, lang) {
   await context.addInitScript(({ theme }) => localStorage.setItem('vespi-theme', theme), { theme });
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.origin === origin) return route.continue();
+    if (url.origin === origin || ['fonts.googleapis.com','fonts.gstatic.com'].includes(url.hostname)) return route.continue();
     const tx = records.find(record => url.pathname === '/transactions/' + record.index.txHash);
     if (url.origin === 'https://horizon.stellar.org' && tx) return route.fulfill({
       json: tx.horizon, headers: { 'Access-Control-Allow-Origin': '*' },
@@ -38,17 +37,18 @@ async function phone(width, height, theme, lang) {
 
 try {
   if (captures) await mkdir(captures, { recursive: true });
-  for (const [width, height] of [[375, 629], [390, 844]]) {
+  for (const [width, height] of [[375, 629], [390, 844], [1440, 900]]) {
     for (const theme of ['light', 'dark']) {
       for (const lang of ['es', 'en']) {
         const { context, page } = await phone(width, height, theme, lang);
         const url = path + '?network=mainnet&lang=' + lang;
         const response = await page.goto(origin + url);
         assert.equal(response.status(), 200);
+        assert.ok((await response.text()).includes('class="v-app"'),'The shared frame is present in server HTML');
         const es = lang === 'es';
-        const heading = es ? 'Resultado de la cadena' : 'Chain result';
+        const heading = es ? 'Verificación en Stellar' : 'Stellar verification';
         await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-        await expect(page.locator('main')).toHaveAttribute('lang', lang);
+        await expect(page.locator('.v-app')).toHaveAttribute('lang', lang);
         await expect(page.locator('.mobile-network[data-mainnet] .mobile-network-label')).toHaveText('Mainnet');
         await expect(page.locator('.mobile-network-dot')).toBeVisible();
         const canonical = new URL(await page.locator('link[rel=canonical]').getAttribute('href'));
@@ -58,6 +58,11 @@ try {
         const imagePath = new URL(image).pathname;
         assert.equal(imagePath, '/og-chain-mainnet-' + lang + '.png');
         assert.equal((await context.request.get(origin + imagePath)).status(), 200);
+        await expect(page.locator('.v-app > .v-top')).toHaveCount(1);
+        await expect(page.locator('.mobile-top')).toHaveCount(0);
+        const proofLink = page.locator('.chain-step a').first();
+        await proofLink.hover();
+        await expect(proofLink).toHaveCSS('text-decoration-line','none');
         const steps = page.locator('.chain-steps > li');
         await expect(steps).toHaveCount(3);
         assert.deepEqual(await steps.locator('h2').allTextContents(),
@@ -84,15 +89,13 @@ try {
           const result = await new AxeBuilder({ page }).analyze();
           violations.push(...result.violations.map(violation => [theme, lang, violation.id]));
         }
+        await page.evaluate(()=>document.fonts.ready);
         if (captures) await page.screenshot({ path: join(captures, width + 'x' + height + '-' + theme + '-' + lang + '.png'), fullPage: true });
         if (width === 375 && theme === 'light' && es) {
-          await page.keyboard.press('Tab');
-          await expect(page.getByRole('link', { name: 'Vespi Contributions' })).toBeFocused();
-          await page.keyboard.press('Tab');
-          const language = page.getByRole('link', { name: 'Read in English' });
-          await expect(language).toBeFocused();
+          await page.locator('.v-preferencias > summary').focus();
           await page.keyboard.press('Enter');
-          await expect(page.getByRole('heading', { name: 'Chain result', exact: true })).toBeVisible();
+          await page.getByRole('button', { name: 'EN', exact: true }).click();
+          await expect(page.getByRole('heading', { name: 'Stellar verification', exact: true })).toBeVisible();
           await expect(page).toHaveURL(origin + path + '?network=mainnet&lang=en');
           await page.getByRole('button', { name: 'Switch to dark theme' }).click();
           await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -105,7 +108,7 @@ try {
   const { context, page } = await phone(375, 629, 'light', 'es');
   const pending = await page.goto(origin + path);
   assert.equal(pending.status(), 200);
-  await expect(page.getByRole('heading', { name: 'Cadena en curso' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Registro en curso' })).toBeVisible();
   await expect(page.locator('.mobile-network-label')).toHaveText('Testnet');
   await expect(page.locator('.chain-steps, meta[property="og:image"]')).toHaveCount(0);
   for (const value of [...privateText, 'Ada Fixture', fixtureAccounts.requester, fixtureAccounts.contributor]) {
@@ -119,12 +122,12 @@ try {
   const retry = await page.goto(unavailableUrl);
   assert.equal(retry.status(), 503);
   assert.equal(retry.headers()['cache-control'], 'no-store');
-  await expect(page.getByRole('heading', { name: 'Result unavailable' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Verification unavailable' })).toBeVisible();
   await expect(page.locator('.chain-steps, meta[property="og:image"]')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Evidence package' })).toHaveCount(0);
   if (captures) await page.screenshot({ path: join(captures, 'no-disponible-375x629-light-en.png'), fullPage: true });
   assert.equal((await page.reload()).status(), 200);
-  await expect(page.getByRole('heading', { name: 'Chain result' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Stellar verification' })).toBeVisible();
 
   const revised = chainFixture('mainnet', { requestText: revisedRequestText, revision: true });
   const revisedPath = '/app/cadena/' + revised.root;
@@ -142,7 +145,7 @@ try {
   await expect(page.locator('.chain-steps > li')).toHaveCount(3);
   await expect(page.locator('.mobile-network-label')).toHaveText('Testnet');
   await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /og-chain-testnet-en\.png$/);
-  await expect(page.locator('main a[href^="https://stellar.expert/explorer/testnet/tx/"]')).toHaveCount(3);
+  await expect(page.locator('[role=main] a[href^="https://stellar.expert/explorer/testnet/tx/"]')).toHaveCount(3);
   await expect(requester).toBeVisible();
   await expect(page.getByRole('link', { name: 'Evidence package' })).toHaveCount(0);
   assert.ok(!(await testnet.text()).includes('"name":"Al"'));
@@ -160,17 +163,20 @@ try {
   }
   assert.equal((await page.goto(origin + '/app/cadena/' + 'f'.repeat(64) + '?network=mainnet')).status(), 404);
   await page.goto(origin + '/app?receipt=' + root + '&network=mainnet&lang=es');
-  await expect(page.getByRole('heading', { name: 'Firma y recibo verificados' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Ver resultado de la cadena' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Aporte aceptado' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Verificar recibo en Stellar' })).toBeVisible();
   await page.goto(origin + '/app?receipt=' + accept.index.digest + '&network=mainnet&lang=es');
-  const resultLink = page.getByRole('link', { name: 'Ver resultado de la cadena' });
+  const resultLink = page.getByRole('link', { name: 'Verificar recibo en Stellar' });
   await expect(resultLink).toHaveAttribute('href', path + '?lang=es&network=mainnet');
   await resultLink.click();
-  await expect(page.getByRole('heading', { name: 'Resultado de la cadena' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Verificación en Stellar' })).toBeVisible();
+  await page.getByRole('link',{name:'Volver al recibo',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Aporte aceptado',exact:true})).toBeVisible();
+  await expect(page.locator('.v-app > .v-top')).toHaveCount(1);
   await context.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(violations, []);
-  console.log('Eight verified views, pending, 503 and retry, evidence link, name boundaries, privacy, metadata, navigation, focus and axe passed.');
+  console.log('Twelve verified views, pending, 503 and retry, evidence link, name boundaries, privacy, metadata, navigation, focus and axe passed.');
 } finally {
   await browser.close();
 }

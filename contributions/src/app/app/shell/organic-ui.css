@@ -1,0 +1,905 @@
+/* VESPI ORGANIC UI — START
+ * Presentation-only layer for the Week 4 AppShell. No global tokens, routes,
+ * data or events are replaced. Sources and exact-property checks: INJERTOS.md.
+ */
+.v-app {
+  --organic-radius: 22px;
+  --organic-control: 14px;
+  --organic-shadow-ink: #000;
+  --organic-shadow: 0 12px 28px -22px color-mix(in srgb, var(--organic-shadow-ink) 34%, transparent);
+  --organic-edge: color-mix(in srgb, var(--ink) 12%, var(--line));
+  --organic-glass: color-mix(in srgb, var(--panel) 92%, transparent);
+  --organic-ease: cubic-bezier(.16,1,.3,1);
+  isolation: isolate;
+  background: transparent;
+  /* V01 — Portado: globals.css .garden-wall / .garden-veil, LoreDesktop.tsx garden-art.
+     Existing --app-garden chooses the wallpaper per theme. Never intercept input. */
+}
+html[data-theme="light"] .v-app { --organic-shadow-ink:#3d3225; }
+.v-app::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--bg) 60%, transparent), transparent 65%),
+    var(--app-garden) 62% center / cover no-repeat var(--bg);
+}
+.v-app .v-top {
+  min-height: 72px;
+  padding-inline: clamp(16px, 2.5vw, 30px);
+  background: var(--organic-glass);
+  border-color: var(--organic-edge);
+  backdrop-filter: blur(15px);
+}
+.v-app .v-top-controles :is(.v-control,.theme-switch,.mobile-ledger) {
+  border-radius: var(--organic-control);
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  border-color: var(--organic-edge);
+}
+.v-app .v-lateral { background: var(--panel); }
+.v-app .v-lateral a,.v-app .v-tabs a { border-radius: 12px; }
+.v-app .v-lateral nav a[aria-current="page"],.v-app .v-tabs a[aria-current="page"] {
+  border-color: color-mix(in srgb,var(--action) 24%,var(--line));
+  background: color-mix(in srgb,var(--action) 14%,var(--panel));
+  color: var(--ink);
+}
+.v-app .v-main { background: var(--bg); }
+@media (min-width:901px) {
+  /* V02 — Portado: globals.css .workspace-window. Keep the same ambient shadow;
+     application grid stays in document flow instead of simulating movable windows. */
+  .v-app {
+    width: min(1180px,calc(100% - 64px));
+    min-height: calc(100svh - 64px);
+    margin: 32px auto;
+    grid-template: auto 1fr / 14rem minmax(0,1fr);
+    border-radius: 24px;
+    box-shadow: 0 26px 85px #0005;
+    background: var(--panel);
+    border: 1px solid var(--organic-edge);
+  }
+  html[data-theme="light"] .v-app { box-shadow: 0 26px 85px #3d322533; }
+  .v-app .v-top { top:0; border-radius: 24px 24px 0 0; }
+  .v-app .v-lateral {
+    top:72px;
+    height: calc(100dvh - 106px);
+    min-height: 280px;
+    padding: 22px 14px;
+    border-color: var(--organic-edge);
+    border-end-start-radius: 24px;
+    /* Landing's wallpaper is visible at the perimeter, not behind labels. */
+    background: linear-gradient(var(--panel) 58%,color-mix(in srgb,var(--panel) 94%,transparent)),
+      var(--app-garden) 65% bottom / cover;
+  }
+  .v-app .v-main {
+    width:100%; max-width:none;
+    margin:0; align-self:stretch; min-height:100%;
+    padding: clamp(24px,3vw,40px);
+    border-end-end-radius: 24px;
+  }
+}
+@media(max-width:900px) {
+  .v-app .v-top { min-height:64px; padding-inline: max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right)); }
+  .v-app .v-main {
+    width:calc(100% - 16px); margin:8px auto 0;
+    min-height:calc(100svh - 72px);
+    border-radius:24px 24px 0 0;
+    padding:20px clamp(14px,4vw,24px) calc(112px + env(safe-area-inset-bottom));
+  }
+  /* V03 — Portado: globals.css .taskbar (7px padding, 16px radius,
+     0 8px 38px #0008 shadow, 16px blur), fixed mobile links kept intact. */
+  .v-app .v-tabs {
+    inset: auto max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));
+    border:1px solid var(--organic-edge);
+    border-radius:16px;
+    padding:7px;
+    box-shadow:0 8px 38px #0008;
+    backdrop-filter:blur(16px);
+    background:var(--organic-glass);
+  }
+  html[data-theme="light"] .v-app .v-tabs { box-shadow:0 8px 38px #3d322533; }
+  .v-app .v-tabs a { min-height:52px; }
+}
+@media(max-width:359px) {
+  .v-app .v-top {gap:4px;padding-inline:8px;}
+  .v-app .v-top-controles {gap:4px;}
+  .v-app .v-top-controles :is(.v-control,.theme-switch,.mobile-ledger) {padding-inline:7px;}
+  .v-app .v-brand .contributions-wordmark {max-width:96px;}
+}
+/* Home: the garden is a scene in a soft app surface, not a banner with text over it. */
+.v-app .v-en-shell .v-hoja-seccion > .mobile-content > h1 {
+  font-size:clamp(1.8rem,3.2vw,2.65rem);
+  letter-spacing:-.035em;
+  margin-block-end:0;
+}
+.v-app .v-en-shell .v-hoja-seccion > .mobile-content {gap:24px;}
+.v-app .v-portada {
+  min-height:260px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  align-content:center;
+  align-items:start;
+  justify-items:start;
+  gap:16px;
+  padding:clamp(24px,3.2vw,40px);
+  border-radius:24px;
+  background:var(--panel);
+  color:var(--ink);
+  border:1px solid var(--organic-edge);
+  box-shadow:var(--organic-shadow);
+}
+.v-app .v-portada::before {
+  inset:0 0 0 32%;
+  background:linear-gradient(90deg,var(--panel) 0%,color-mix(in srgb,var(--panel) 78%,transparent) 25%,transparent 68%),
+    var(--app-garden) 64% 43% / cover no-repeat;
+  opacity:.92;
+}
+.v-app .v-portada-texto {max-width:min(60%,38ch);position:relative;}
+.v-app .v-portada h2 {font:750 clamp(1.9rem,3.6vw,3rem)/1.05 var(--display);letter-spacing:-.04em;overflow-wrap:anywhere;}
+.v-app .v-portada p {color:var(--muted);font:400 1rem/1.5 var(--body);max-width:34ch;margin-block-start:10px;}
+.v-app .v-portada .v-accion {position:relative;min-width:0;width:auto;padding-inline:22px;}
+.v-app .v-bloque h2 {font-size:clamp(1.35rem,2.4vw,1.7rem);}
+.v-app .v-cuenta {background:var(--raised);border:1px solid var(--organic-edge);}
+.v-app .v-mas {padding-inline:4px;border-radius:4px;font-size:.875rem;}
+.v-app :is(.v-mas,.v-volver) {text-decoration:none;}
+/* U02 — Portado: UAI ProjectsV2 ProjectCard: layered shadow, isolated surface,
+   overflow and hover transform; colors and density come from Vespi. */
+.v-app .v-filas {gap:12px;}
+.v-app .v-fila {
+  position:relative;
+  isolation:isolate;
+  border-radius:var(--organic-radius);
+  background:var(--panel);
+  border:1px solid var(--organic-edge);
+  box-shadow:var(--organic-shadow);
+  overflow:hidden;
+  transition:transform .3s var(--organic-ease),box-shadow .3s var(--organic-ease),border-color .22s;
+}
+.v-app .v-fila[data-turno="me-toca"] {border-color:color-mix(in srgb,var(--action) 30%,var(--line));}
+.v-app .v-fila-enlace {border-radius:inherit;min-height:82px;padding:16px 18px;gap:14px;}
+.v-app .v-fila-enlace:focus-visible {outline-offset:-4px;}
+.v-app .v-fila-enlace:hover {background:color-mix(in srgb,var(--raised) 55%,var(--panel));}
+.v-app .v-fila-enlace:hover strong {text-decoration:none;}
+.v-app .v-fila-texto {gap:5px;}
+.v-app .v-fila-texto strong {font-weight:600;white-space:normal;overflow-wrap:anywhere;line-height:1.35;}
+.v-app .v-fila-texto small {line-height:1.4;}
+.v-app .v-pill {border:0;background:var(--raised);padding:6px 12px;}
+.v-app .v-pill[data-turno="me-toca"] {background:color-mix(in srgb,var(--action) 17%,var(--panel));color:var(--ink);}
+.v-app .v-pill[data-turno="completo"] {background:color-mix(in srgb,var(--green) 12%,var(--panel));color:var(--green);}
+/* V04 — Portado: globals.css .entry-composer/.composer-glow. Actual form and
+   validation stay intact; glow is a focus accent, never a signing indicator. */
+.v-app .mobile-actions textarea,.v-app .mobile-actions input:not([type="checkbox"]):not([type="radio"]) {
+  border-radius:var(--organic-control);
+  border-color:var(--organic-edge);
+  background:var(--bg);
+  color:var(--ink);
+}
+.v-app .mobile-actions textarea {padding:18px;line-height:1.55;min-height:136px;}
+.v-app .mobile-actions textarea:not(.mobile-composer-field > textarea):focus-visible {outline:2px solid var(--system);outline-offset:2px;box-shadow:0 6px 28px #E0A80022;}
+.v-app .mobile-composer-field {border-radius:22px;border-color:var(--organic-edge);background:var(--bg);box-shadow:var(--organic-shadow);}
+.v-app .mobile-composer-field textarea {border:0; background:transparent; border-radius:inherit;}
+.v-app .mobile-action {border-radius:999px;min-height:48px;padding-inline:20px;}
+.v-app .mobile-text-action {min-height:44px;}
+/* U01/V05 — Portado: CertDemoV2's single stable application surface, Virus
+   window's contained reading plane; no demo timers or fake network events. */
+.v-app .v-en-shell .v-hoja:not(.v-hoja-seccion) {
+  border-radius:24px;
+  border:1px solid var(--organic-edge);
+  background:var(--panel);
+  box-shadow:var(--organic-shadow);
+}
+.v-app .v-en-shell .v-hoja:not(.v-hoja-seccion) > .mobile-content {padding:clamp(22px,4vw,38px);}
+.v-app .mobile-content blockquote {border-radius:18px;background:var(--raised);padding:20px;overflow-wrap:anywhere;}
+.v-app .v-ficha {border-radius:24px;box-shadow:var(--organic-shadow);border-color:var(--organic-edge);padding:24px;}
+.v-app .v-vacio {border-radius:18px;padding:20px;border-color:var(--organic-edge);}
+.v-app .v-filtros {gap:6px;flex-wrap:wrap;}
+.v-app .v-filtros a {min-height:44px;}
+@media(max-width:560px) {
+  .v-app .v-en-shell .v-hoja-seccion > .mobile-content {gap:18px;}
+  .v-app .v-portada {min-height:236px;padding:22px 18px;align-content:end;gap:16px;}
+  .v-app .v-portada::before {inset:0;background:linear-gradient(0deg,var(--panel) 44%,color-mix(in srgb,var(--panel) 94%,transparent) 65%,color-mix(in srgb,var(--panel) 18%,transparent) 100%),var(--app-garden) 65% 32% / cover no-repeat;opacity:1;}
+  .v-app .v-portada-texto {max-width:100%;}
+  .v-app .v-portada h2 {font-size:clamp(1.7rem,7vw,2.2rem);}
+  .v-app .v-portada p {font-size:.9375rem;}
+  .v-app .v-portada .v-accion {width:100%;}
+  .v-app .v-fila-enlace {gap:8px 10px;padding:14px;}
+  .v-app .v-bloque-cabecera {gap:0 8px;}
+  .v-app .v-en-shell .v-hoja:not(.v-hoja-seccion) > .mobile-content {padding:20px;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .v-app .v-fila {transition:none;transform:none;}
+}
+.v-app .mobile-action .v-chevron {color:currentColor;}
+/* ORGANIC UI V2 — visual polish, no change to permissions, routes or signatures.
+   M092: soft surface hierarchy; M074: controlled light; M068: modular depth;
+   M069: tiny organic response. Original implementation, external code not copied.
+   Landing V02/V03: exact ambient shadow and dock properties remain. */
+.v-app {
+  --organic-lift: 0 12px 30px -20px color-mix(in srgb,var(--organic-shadow-ink) 45%,transparent);
+  --organic-glint: color-mix(in srgb,var(--ink) 8%,transparent);
+}
+.v-app .v-top {
+  background:linear-gradient(110deg,color-mix(in srgb,var(--panel) 94%,transparent),var(--organic-glass));
+}
+.v-app .v-lateral nav a[aria-current="page"],.v-app .v-tabs a[aria-current="page"] {
+  position:relative;
+  box-shadow:inset 0 1px 0 var(--organic-glint);
+}
+.v-app .v-lateral nav a[aria-current="page"]::after {
+  content:""; position:absolute; inset:12px auto 12px 0; width:3px;
+  border-radius:99px; background:var(--action); pointer-events:none;
+}
+.v-app .v-portada-texto,.v-app .v-portada .v-accion {z-index:1;}
+.v-app .v-fila[data-turno="me-toca"] {
+  border-color:var(--organic-edge);
+  background:linear-gradient(112deg,color-mix(in srgb,var(--action) 3%,var(--panel)),var(--panel) 45%);
+}
+.v-app .v-fila-enlace {min-height:88px;}
+.v-app .v-fila-texto small {font-size:.875rem;}
+.v-app .v-fila[data-turno="me-toca"] .v-fila-texto small {color:var(--system);font-weight:550;}
+.v-app .v-fila .v-chevron {width:18px;height:18px;transition:transform .22s var(--organic-ease);}
+@media (prefers-reduced-motion:no-preference) {
+  .v-app :is(.mobile-action,.mobile-secondary,.v-top-controles button,.v-tabs a) {transition:transform .16s var(--organic-ease),background-color .2s;}
+  .v-app :is(.mobile-action,.mobile-secondary,.v-top-controles button,.v-tabs a):active:not(:disabled) {transform:scale(.98);}
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+   .v-app .v-fila-enlace:is(:hover,:focus-visible) .v-chevron {transform:translateX(3px);}
+}
+/* STUDIO — Art direction: native workspace in the Vespi garden.
+   V02 and V03 retain the exact landing window/dock shadow. P16 Aura is ported
+   as the masked specular edge; P15 DeepThink as composer lower glow.
+   No new brand colors. All surface values are derived from existing tokens. */
+.v-app {
+  --studio-rim: color-mix(in srgb,var(--ink) 18%,transparent);
+  --studio-curve: cubic-bezier(.22,1,.36,1);
+  --studio-honey:color-mix(in srgb,var(--action) 12%,var(--panel));
+  --studio-paper:color-mix(in srgb,var(--panel) 70%,var(--bg));
+}
+.v-app::before {background:linear-gradient(0deg,color-mix(in srgb,var(--bg) 52%,transparent),transparent 58%),var(--app-garden) 62% center / cover no-repeat var(--bg);}
+/* One optical lockup. Actual AppShell Wordmark uses ::before; fixture matches. */
+.v-app .v-brand {padding-block:5px;min-width:0;flex-shrink:0;}
+.v-app .v-brand .contributions-wordmark {display:flex;flex-direction:row;align-items:center;gap:13px;width:auto;max-width:none;letter-spacing:normal;}
+.v-app .v-brand .contributions-wordmark::before {width:5.1rem;aspect-ratio:2.33;flex:none;}
+.v-app .v-brand .contributions-wordmark span {font:500 .92rem/1.15 var(--body);letter-spacing:-.018em;text-transform:none;border-inline-start:1px solid var(--organic-edge);padding-inline-start:13px;color:var(--muted);}
+.v-app .v-top {min-height:68px;background:color-mix(in srgb,var(--panel) 94%,transparent);padding-inline:24px;}
+.v-app .v-top-controles {gap:6px;}
+.v-app .v-top-controles :is(.v-control,.theme-switch,.mobile-ledger) {min-height:44px;border-radius:12px;background:var(--studio-paper);}
+.v-app .v-lateral {background:linear-gradient(180deg,var(--panel),color-mix(in srgb,var(--panel) 96%,var(--action)));}
+.v-app .v-lateral nav a {font-weight:500;min-height:48px;}
+.v-app .v-lateral nav a[aria-current="page"],.v-app .v-tabs a[aria-current="page"] {background:var(--studio-honey);border-color:transparent;box-shadow:inset 0 1px 1px var(--studio-rim);}
+.v-app .v-lateral nav a[aria-current="page"]::after {inset:13px auto 13px 0;}
+.v-app .v-acerca {font-size:.82rem;font-weight:400;line-height:1.45;}
+.v-app .v-main {background:var(--bg);}
+@media(min-width:901px){
+ .v-app {width:min(1600px,calc(100% - clamp(32px,5vw,88px)));min-height:calc(100svh - 32px);grid-template-columns:13.5rem minmax(0,1fr);margin:16px auto;border-radius:26px;}
+ .v-app .v-top {border-radius:26px 26px 0 0;}
+ .v-app .v-lateral {top:68px;height:calc(100dvh - 100px);padding:20px 13px;}
+ .v-app .v-main {padding:28px clamp(24px,3vw,40px) 36px;}
+}
+.v-app .v-en-shell .v-hoja-seccion > .mobile-content {gap:20px;}
+.v-app .v-en-shell .v-hoja-seccion > .mobile-content > h1 {font:600 clamp(1.8rem,3vw,2.4rem)/1.15 var(--display);letter-spacing:-.035em;}
+/* A greeting is an authored moment: graphic on right, action at left,
+   single garden wallpaper outside the window (not repeated inside). */
+.v-app .v-portada {min-height:214px;align-content:center;gap:17px;padding:26px 30px;border-radius:25px;background:var(--studio-paper);}
+.v-app .v-portada::before {inset:0;opacity:1;background:radial-gradient(ellipse at 86% 47%,color-mix(in srgb,var(--action) 15%,transparent),transparent 56%),linear-gradient(115deg,var(--studio-paper),var(--panel));}
+.v-app .v-portada-texto {max-width:66%;}
+.v-app .v-portada h2 {font:700 clamp(2rem,3.5vw,3.05rem)/1.08 var(--display);letter-spacing:-.04em;text-wrap:balance;}
+.v-app .v-portada p {margin-block-start:9px;max-width:39ch;line-height:1.5;}
+.v-app .v-portada .v-accion {min-height:47px;gap:18px;padding-inline:20px;z-index:2;}
+.v-app .studio-atmosphere {position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;overflow:hidden;}
+.v-app .studio-illustration {position:absolute;right:4%;top:50%;width:clamp(112px,24%,222px);aspect-ratio:1;transform:translateY(-50%);display:grid;place-items:center;}
+.v-app .studio-illustration img {position:relative;width:88%;height:88%;object-fit:contain;filter:drop-shadow(0 13px 16px #0002);z-index:2;}
+.v-app .studio-orbit {position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+.v-app .studio-orbit .orbit-line {fill:none;stroke:var(--action);stroke-opacity:.26;stroke-width:.7;stroke-dasharray:2 5;}
+.v-app .studio-orbit .orbit-light {fill:var(--action);opacity:.75;}
+.v-app .studio-orbit .orbit-small {fill:var(--system);opacity:.65;}
+@keyframes studio-float {0%,100%{transform:none}50%{transform:translateY(-4px) rotate(1deg)}}
+@keyframes studio-orbit {to{transform:rotate(18deg)}}
+@media(prefers-reduced-motion:no-preference){
+ .v-app .studio-illustration img {animation:studio-float 3.4s ease-in-out 1;}
+ .v-app .studio-orbit .orbit-points {transform-origin:100px 100px;animation:studio-orbit 1.2s ease-out 1 both;}
+ .v-app .studio-atmosphere:is([data-hidden=true],[data-offscreen=true]) :is(img,.orbit-points) {animation-play-state:paused;}
+}
+.v-app .v-bloque h2 {font-weight:650;letter-spacing:-.022em;}
+.v-app .v-cuenta {font:600 .83rem/1 var(--body);border:0;background:var(--studio-honey);color:var(--ink);}
+.v-app .v-bloque .v-filas { gap: 0; border-block-start: 1px solid var(--line); }
+.v-app .v-bloque .v-fila { border: 0; border-block-end: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; transform: none; }
+.v-app .v-bloque .v-fila-enlace { padding-inline: 4px; }
+.v-app .v-fila-enlace {min-height:77px;padding:12px 17px;}
+.v-app .v-fila-texto strong {font-weight:600;letter-spacing:-.015em;}
+.v-app .v-fila-texto small {font-weight:400!important;}
+/* LawCard — pointer glow port: coordinate variables, not 3D tilting a row. */
+.v-app .v-fila-enlace:hover {background:transparent;}
+.v-app .v-fila-enlace .v-chevron {color:var(--muted);}
+.v-app .v-fila-enlace:is(:hover,:focus-visible) .v-chevron {color:var(--system);}
+/* DeepThink P15 — lower edge light. The stable form and consent stay quiet. */
+.v-app .mobile-composer-field {border-radius:24px;background:var(--studio-paper);border:1px solid var(--organic-edge);box-shadow:inset 0 1px 1px var(--studio-rim),var(--organic-shadow);isolation:isolate;}
+.v-app .mobile-composer-field textarea {min-height:146px;padding:20px;line-height:1.65;}
+.v-app .mobile-composer .mobile-action,.v-app #compose .mobile-action {justify-self:end;width:auto;min-width:12rem;}
+.v-app .v-en-shell .v-hoja:not(.v-hoja-seccion) { border-radius: 16px; background: var(--studio-paper); box-shadow: none; }
+.v-app .mobile-content blockquote {border-inline-start:2px solid var(--action);border-radius:0 16px 16px 0;background:var(--panel);padding:22px 24px;font-size:1.02rem;line-height:1.65;}
+.v-app .v-filtros {padding:5px;background:var(--panel);border:1px solid var(--organic-edge);border-radius:18px;justify-self:start;}
+.v-app .v-filtros a {border:0;border-radius:13px;}
+.v-app .v-filtros a[aria-current=page] {background:var(--studio-honey);color:var(--ink);box-shadow:inset 0 1px 1px var(--studio-rim);}
+@media(max-width:900px){
+ .v-app .v-top {padding-inline:14px;min-height:64px;}
+ .v-app .v-brand .contributions-wordmark {gap:8px;}
+ .v-app .v-brand .contributions-wordmark::before {width:4.3rem;}
+ .v-app .v-brand .contributions-wordmark span {font-size:.78rem;padding-inline-start:8px;}
+ .v-app .v-main {margin-top:6px;padding-top:19px;}
+ .v-app .v-portada {padding:22px 20px;min-height:190px;}
+}
+@media(max-width:560px){
+ .v-app .v-top {gap:4px;padding-inline:10px;}
+ .v-app .v-top-controles {gap:4px;}
+ .v-app .v-brand .contributions-wordmark {display:grid;gap:3px;justify-items:start;}
+ .v-app .v-brand .contributions-wordmark::before {width:4.5rem;}
+ .v-app .v-brand .contributions-wordmark span {border:0;padding:0;font-size:.77rem;letter-spacing:.005em;line-height:1.1;}
+ .v-app .v-portada {min-height:190px;padding:18px 16px;gap:15px;align-content:center;}
+ .v-app .v-portada-texto {max-width:66%;}
+ .v-app .v-portada h2 {font-size:clamp(1.55rem,7vw,2.15rem);}
+ .v-app .v-portada p {font-size:.9rem;}
+ .v-app .v-portada .v-accion {width:100%;justify-content:space-between;}
+ .v-app .studio-illustration {width:30%;right:4%;top:34%;}
+ .v-app .v-fila-enlace {min-height:76px;padding:10px 12px;gap:10px;}
+ .v-app .v-fila-texto strong {font-size:.98rem;}
+ .v-app .v-fila-texto small {font-size:.83rem;}
+ .v-app .mobile-composer .mobile-action,.v-app #compose .mobile-action {width:100%;}
+ .v-app .v-filtros {max-width:100%;}
+ .v-app .v-filtros a {padding-inline:7px;}
+}
+@media(max-width:350px){.v-app .v-top{padding-inline:8px;}.v-app .v-portada-texto{max-width:70%;}.v-app .studio-illustration{width:28%;right:3%;}.v-app .v-fila-texto strong{font-size:.92rem;}}
+
+/* Optical finishing: mobile lockup shares one baseline. At the smallest
+   widths the label stacks only if the real network control needs the room. */
+@media (min-width:380px) and (max-width:560px){
+ .v-app .v-brand .contributions-wordmark {display:flex;align-items:center;gap:8px;}
+ .v-app .v-brand .contributions-wordmark::before {width:3.75rem;}
+ .v-app .v-brand .contributions-wordmark span {border-inline-start:1px solid var(--organic-edge);padding-inline-start:8px;font-size:.76rem;}
+}
+.v-app .v-portada .v-accion {min-width:0;}
+.v-app .v-portada .studio-atmosphere {z-index:1;}
+.v-app .v-portada-texto {z-index:2;}
+/* Stable reading surface; the actual signed text remains exactly as rendered. */
+.v-app .v-en-shell .v-hoja:not(.v-hoja-seccion) > .mobile-content h1 {font:650 clamp(1.8rem,3.4vw,2.55rem)/1.12 var(--display);letter-spacing:-.034em;}
+.v-app .v-en-shell .v-hoja:not(.v-hoja-seccion) > .mobile-content {gap:22px;}
+.v-app .v-pasos {font-variant-numeric:tabular-nums;}
+.v-app .v-en-shell .mobile-content :is(details,summary) {border-radius:12px;}
+@media(min-width:901px){.v-app .v-lateral{min-height:100%;height:auto;max-height:calc(100dvh - 80px);}}
+
+/* Document plane: legibility is more important than decorative density. */
+.v-app .mobile-details {padding:16px 18px;border-radius:16px;background:var(--panel);border:1px solid var(--organic-edge);min-width:0;overflow-wrap:anywhere;}
+.v-app .mobile-details dt {color:var(--muted);font-size:.79rem;}
+.v-app .mobile-details dd {margin-inline-start:0;margin-block-end:12px;}
+.v-app .mobile-details dd:last-child {margin-block-end:0;}
+
+/* Both creation paths belong to the same decision, before the pending list. */
+.v-app .v-portada .v-saludo { color: var(--ink); font: 700 clamp(1.55rem, 3.5vw, 3rem)/1.12 var(--display); }
+.v-app .v-crear-aporte { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 16px; width: 100%; }
+.v-app .v-crear-aporte :is(.mobile-action, .mobile-secondary) {
+  width: auto;
+  min-height: 44px;
+  padding-inline: 20px;
+  justify-content: space-between;
+  gap: 18px;
+  text-align: start;
+}
+.v-app .v-crear-aporte .mobile-secondary { background: transparent; }
+.v-app .v-preferencias { position: relative; }
+.v-app .v-preferencias > summary { display: grid; place-items: center; width: 44px; height: 44px; list-style: none; cursor: pointer; border: 1px solid var(--organic-edge); border-radius: 12px; background: var(--studio-paper); }
+.v-app .v-preferencias > summary::-webkit-details-marker { display: none; }
+.v-app .v-preferencias-panel { position: absolute; right: 0; top: calc(100% + 8px); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; width: 224px; padding: 16px; border: 1px solid var(--organic-edge); border-radius: 16px; background: var(--panel); box-shadow: var(--organic-shadow); }
+.v-app .v-preferencias-panel .theme-switch { grid-column: 1 / -1; width: 100%; }
+.v-app .v-preferencias-panel .theme-switch span { display: inline; }
+@media (max-width: 560px) {
+ .v-app .v-brand .contributions-wordmark span { display: none; }
+ .v-app .v-brand .contributions-wordmark::before { width: 4.5rem; }
+ .v-app .v-crear-aporte { display: grid; grid-template-columns: minmax(0, 1fr); }
+ .v-app .v-crear-aporte :is(.mobile-action, .mobile-secondary) { width: 100%; }
+ .v-app .studio-illustration { top: 28%; }
+}
+.v-app .v-fila-enlace { grid-template-columns: minmax(0, 1fr) auto; }
+.v-app .v-fila-enlace .v-pill { grid-column: 1; grid-row: 2; justify-self: start; }
+.v-app .v-fila-etiquetas { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1; grid-row: 2; }
+.v-app .v-fila-etiquetas .v-pill { margin: 0; }
+.v-app .v-pill[data-network] { border: 1px solid var(--line-hover); background: transparent; color: var(--muted); }
+.v-app .v-fila-enlace .v-chevron { grid-column: 2; grid-row: 1; }
+.v-app .v-fila-enlace:has(.v-pill) .v-chevron { grid-row: 1 / span 2; }
+.v-app .v-pasos ol::before {height:2px;}
+/* ProcessV2 surface, adapted to a short record: one reading column, no empty narrative rail. */
+.v-app .v-revision { display: grid; width: 100%; border: 1px solid var(--organic-edge); border-radius: 22px; overflow: hidden; }
+.v-app .v-revision-contexto, .v-app .v-revision-firma { display: grid; align-content: start; gap: 16px; min-width: 0; padding: 24px; }
+.v-app .v-revision-contexto { background: var(--panel); }
+.v-app .v-revision-firma { background: var(--studio-paper); border-top: 1px solid var(--organic-edge); }
+.v-app .v-revision-contexto > blockquote { margin: 0; background: transparent; border: 0; padding: 0; }
+.v-app .v-revision :is(p, blockquote, code) { overflow-wrap: anywhere; }
+.v-app:not([data-input="keyboard"]) .mobile-content :is(h1, h2)[tabindex="-1"]:focus { outline: none; box-shadow: none; }
+.v-app .v-hoja:has(.v-revision) { width: min(100%, 42rem); }
+.v-app .v-en-shell .v-hoja:has(.v-revision) { border: 0; box-shadow: none; background: transparent; }
+.v-app .v-en-shell .v-hoja:has(.v-revision) > .mobile-content { padding: 0; gap: 16px; }
+.v-app .v-metodo-firma { width: 100%; }
+.v-app .v-metodo-firma > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--organic-edge);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: .85rem;
+  cursor: pointer;
+  list-style: none;
+}
+.v-app .v-metodo-firma > summary::-webkit-details-marker { display: none; }
+.v-app .v-metodo-firma > summary:hover { border-color: var(--system); }
+.v-app .v-metodo-firma > summary > svg { flex: none; }
+.v-app .v-metodo-caption { color: var(--muted); }
+.v-app .v-metodo-caret { margin-inline-start: 4px; }
+.v-app .v-metodo-firma[open] .v-metodo-caret { transform: rotate(180deg); }
+.v-app .v-metodo-opciones {
+  display: grid;
+  gap: 0;
+  width: min(100%, 22rem);
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid var(--organic-edge);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: .875rem;
+}
+.v-app .v-metodo-opciones > p,
+.v-app .v-metodo-opciones .mobile-wallet-entry > p { margin: 0; }
+.v-app .v-metodo-opciones .mobile-wallet-entry { justify-items: start; text-align: start; }
+.v-app .v-metodo-opciones .mobile-wallet-entry > button { width: fit-content; min-height: 44px; }
+.v-app .v-metodo-actual { display: flex; align-items: center; gap: 14px; padding: 14px 16px; min-height: 64px; color: var(--ink); }
+.v-app .v-metodo-actual > svg { margin-inline: 6px; color: var(--system); }
+.v-app .v-metodo-actual > span { margin-inline-start: auto; color: var(--system); font-size: .75rem; font-weight: 550; }
+.v-app .v-metodo-opciones .mobile-wallet-entry { padding-block-start: 6px; border-block-start: 1px solid var(--line); }
+.v-app .v-metodo-opciones .mobile-wallet-connect { border: 0; background: transparent; border-radius: 10px; }
+.v-app .v-metodo-opciones .mobile-wallet-connect:hover { background: var(--raised); }
+.v-app .v-contribution-readonly {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--organic-edge);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.v-app .v-contribution-readonly > svg { color: var(--muted); }
+.v-app .mobile-content .v-contribution-readonly h2 { margin: 0; font: 650 1rem/1.3 var(--body); }
+.v-app .mobile-content .v-contribution-readonly p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+.v-app .v-revision .v-consecuencia > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.v-app :is(.v-compartir-recibo, .v-recibo-acciones) { width: 100%; }
+.v-app :is(.v-compartir-recibo, .v-recibo-acciones) > summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-size: .9rem; }
+.v-app .v-compartir-recibo > summary { color: var(--system); font-weight: 600; }
+.v-app .v-recibo-acciones > summary { color: var(--muted); }
+.v-app .v-recibo-resumen > h1 { font-size: clamp(1.8rem, 3vw, 2.3rem); }
+.v-app .v-recibo-acciones { border-top: 1px solid var(--organic-edge); padding-top: 8px; }
+.v-app .v-recibo-acciones > .mobile-text-action { justify-content: start; padding-inline: 0; width: auto; color: var(--system); font-size: .9rem; text-decoration: none; }
+.v-app .v-etapa-composer { color: var(--muted); font-size: .8rem; margin: 0; }
+.v-app .v-consecuencia .v-consecuencia-confirmacion { border-bottom: 0; padding-bottom: 4px; }
+.v-app .v-consecuencia .v-consecuencia-publica { border-top: 0; border-bottom: 0; padding-bottom: 8px; }
+.v-app .v-consecuencia-red { display: block; margin-top: 6px; color: var(--muted); font-size: .8rem; }
+.v-app .v-revision .v-consecuencia-confirmacion dt,
+.v-app .v-revision .v-consecuencia-publica dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.v-app .v-fila { transition: border-color 180ms ease, box-shadow 180ms ease; }
+@media (hover: hover) and (pointer: fine) {
+ .v-app .v-fila-enlace:hover { background: transparent; }
+ .v-app .v-fila-enlace:hover strong { color: var(--system); }
+ .v-app .v-fila-enlace:hover .v-chevron { transform: translateX(2px); }
+}
+
+.v-app .v-archivo-portada {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.v-app .v-archivo-portada h1 {
+  margin: 0;
+  font: 700 clamp(1.75rem, 3vw, 2.75rem)/1.1 var(--display);
+  letter-spacing: -.035em;
+}
+.v-app .v-filtros {
+  width: 100%;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.v-app .v-filtros a { border-radius: 6px 6px 0 0; }
+.v-app .v-filtros a[aria-current=page] {
+  background: transparent;
+  box-shadow: inset 0 -2px var(--system);
+}
+.v-app .v-filtros ~ .v-filas { gap: 0; }
+.v-app .v-filtros ~ .v-filas .v-fila {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.v-app .v-filtros ~ .v-filas .v-fila-enlace { padding-inline: 4px; }
+.v-app .v-lateral { background: var(--surface-muted, var(--panel)); }
+.v-app .v-lateral nav a[aria-current=page] {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.v-app .v-lateral nav a[aria-current=page]::after { background: var(--system); }
+@media (max-width: 600px) {
+  .v-app .v-filtros { flex-wrap: nowrap; overflow-x: auto; }
+  .v-app .v-filtros a { flex: 1 0 auto; gap: 4px; padding: 0 2px; font-size: .8125rem; }
+  .v-app .v-filtros a .v-cuenta {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.v-app .v-jardin-interactivo { position: fixed; inset: 0; z-index: -1; }
+.v-jardin-interactivo .hero-morph { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 1; pointer-events: none; }
+
+.v-opciones-cuenta { display: grid; grid-column: 1 / -1; border-top: 1px solid var(--line); }
+.v-opciones-cuenta button { min-height: 44px; color: var(--ink); background: none; border: 0; text-align: start; }
+.v-main .meridian-entry { min-height: 10rem; }
+
+html:has(.v-app) { scrollbar-gutter: auto; }
+#contributions-app:has(.v-app) {
+  --workspace-margin: clamp(20px, 4dvh, 40px);
+  padding-block: var(--workspace-margin);
+}
+.v-app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: calc(100dvh - var(--workspace-margin) * 2 - var(--vespi-preview-bar, 0px));
+  min-height: 0;
+  margin-block: 0;
+}
+.v-app .v-main {
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-hover) transparent;
+  scroll-padding-block: 10px;
+}
+.v-app .v-top { position: relative; inset: auto; }
+.v-app .v-lateral { position: relative; inset: auto; height: auto; max-height: none; min-height: 0; align-self: stretch; overflow-y: auto; }
+.v-app .v-lateral nav a[aria-current=page],
+.v-app .v-tabs a[aria-current=page] {
+  position: relative;
+  --nav-fill: color-mix(in srgb, var(--section-accent) 11%, var(--panel));
+  background: var(--nav-fill);
+  box-shadow: none;
+}
+.v-app [data-section=inicio] { --section-accent: color-mix(in srgb, var(--action) 64%, var(--ink)); }
+.v-app [data-section=aportes] { --section-accent: var(--system); }
+.v-app [data-section=perfil] { --section-accent: var(--green); }
+.v-app :is(.v-lateral nav,.v-tabs) [data-section] svg { color: var(--section-accent); }
+.v-app .v-lateral nav a[aria-current=page]::after { width: 2px; background: var(--section-accent); }
+.v-app .v-tabs a[aria-current=page]::after {
+  content: "";
+  position: absolute;
+  inset: auto calc(50% - 7px) 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--section-accent);
+}
+.v-app .mobile-action { box-shadow: none; border-radius: 9px; }
+.v-app .mobile-composer-field { box-shadow: none; }
+.v-app .v-salida { gap: 0; width: 100%; padding-block-start: 4px; border-top: 1px solid var(--line); }
+.v-app .v-salida > :is(a,button) { display: inline-flex; align-items: center; justify-content: start; padding-inline: 0; min-height: 44px; }
+.v-app .v-salida > button { color: var(--muted); background: transparent; }
+@media (hover: hover) and (pointer: fine) {
+  .v-app :is(.v-lateral nav a,.v-tabs a,.v-preferencias summary):hover { background: var(--nav-fill, var(--raised)); }
+  .v-app :is(.v-mas,.v-volver):hover { color: var(--ink); }
+  .v-app .v-fila-enlace:hover { background: color-mix(in srgb, var(--raised) 45%, transparent); }
+  .v-app .mobile-action:not(:disabled):hover { background: color-mix(in srgb, var(--action) 91%, var(--ink)); box-shadow: none; }
+  .v-app .v-crear-aporte .mobile-secondary:hover { background: var(--raised); border-color: var(--line-hover); }
+  .v-app .v-salida > button:hover { color: var(--ink); }
+}
+@media (min-width: 901px) {
+  .v-app { background: transparent; }
+  .v-app .v-top { background: color-mix(in srgb, var(--panel) 88%, transparent); }
+  .v-app .v-lateral {
+    background: linear-gradient(150deg, color-mix(in srgb, var(--panel) 96%, transparent) 36%, color-mix(in srgb, var(--panel) 88%, transparent));
+  }
+  .v-app::before {
+    background:
+      radial-gradient(ellipse at 50% 43%, transparent 42%, color-mix(in srgb, var(--organic-shadow-ink) 23%, transparent)),
+      linear-gradient(0deg, color-mix(in srgb, var(--bg) 35%, transparent), transparent 55%),
+      var(--app-garden) 62% center / cover no-repeat var(--bg);
+  }
+}
+@media (max-width: 900px) {
+  #contributions-app:has(.v-app) {
+    --workspace-margin: 9px;
+    padding: max(var(--workspace-margin), env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(var(--workspace-margin), env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .v-app {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    height: calc(100dvh - max(var(--workspace-margin), env(safe-area-inset-top)) - max(var(--workspace-margin), env(safe-area-inset-bottom)) - var(--vespi-preview-bar, 0px));
+  }
+  .v-app .v-top { min-height: 56px; padding: 4px 10px; border: 1px solid var(--organic-edge); border-radius: 14px; }
+  .v-app .v-main {
+    padding: 7px clamp(14px, 4.5vw, 22px) 10px;
+    border-block: 12px solid var(--bg);
+    border-radius: 18px;
+  }
+  .v-app .v-tabs { position: relative; inset: auto; padding: 5px; border-radius: 14px; }
+  .v-app .v-tabs a { min-height: 47px; padding-block-end: 7px; }
+  .v-app .v-lateral { display: none; }
+}
+@media (max-width: 560px) {
+  .v-app .v-portada { grid-template-columns: minmax(0, 1fr) clamp(56px, 21%, 82px); gap: 12px 8px; }
+  .v-app .v-portada-texto { grid-area: 1 / 1; max-width: none; }
+  .v-app .v-crear-aporte { grid-area: 2 / 1 / 3 / -1; gap: 12px; }
+  .v-app .v-portada .studio-atmosphere { grid-area: 1 / 2; position: relative; align-self: center; inset: auto; overflow: visible; width: 100%; }
+   .v-app .studio-illustration { position: relative; inset: auto; transform: none; width: 100%; }
+}
+
+@media (min-width: 1160px) {
+  .v-app .v-en-shell[data-vista=aporte] .v-hoja:has(.v-revision) {
+    width: 100%;
+  }
+  .v-app .v-en-shell[data-vista=aporte] .v-revision {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(20px, 3vw, 40px);
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .v-app .v-en-shell[data-vista=aporte] .v-revision-contexto {
+    background: transparent;
+    padding: 18px 0;
+    border-block-start: 1px solid var(--line);
+  }
+  .v-app .v-en-shell[data-vista=aporte] .v-revision-firma {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+}
+
+.v-app .v-perfil-cuerpo {
+  display: grid;
+  align-items: start;
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+}
+.v-app .v-perfil-cuerpo .v-ficha { width: 100%; }
+
+.v-app .v-portada .v-saludo-estado { min-block-size: 1.5em; }
+.v-app .v-agenda { gap: 7px; }
+.v-app .v-agenda .v-filas { border: 0; gap: 0 24px; }
+.v-app .v-agenda .v-fila:first-child {
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--action);
+  border-radius: 12px;
+  background: var(--studio-paper);
+}
+.v-app .v-agenda .v-fila:first-child .v-fila-enlace { padding: 14px 16px; }
+.v-app .v-agenda .v-fila:first-child strong { font-size: clamp(1rem, 1.8vw, 1.18rem); }
+.v-app .v-agenda .v-fila:first-child .v-fila-enlace small { grid-row: 1; }
+.v-app .v-agenda .v-fila:not(:first-child) .v-fila-enlace { min-height: 60px; }
+.v-app .v-agenda-espera {
+  display: grid;
+  gap: 12px;
+  align-content: center;
+  min-height: 78px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--studio-paper);
+}
+.v-app :is(.v-agenda-espera, .v-recibo-lineas) i {
+  width: min(85%, 26rem);
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.v-app :is(.v-agenda-espera, .v-recibo-lineas) i:last-child { width: min(48%, 12rem); }
+@media (min-width: 901px) {
+  .v-app .v-agenda .v-filas:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  .v-app .v-agenda .v-fila:first-child { grid-row: 1 / span 2; }
+}
+@media (max-width: 560px) {
+  .v-app .v-en-shell[data-vista=inicio] .v-hoja-seccion > .mobile-content { gap: 16px; }
+  .v-app .v-portada { min-height: 0; border-radius: 18px; }
+  .v-app .v-agenda .v-fila:first-child { margin-block-end: 4px; }
+}
+.v-app .v-salida > .v-solo-movil { display: none; }
+.v-app .v-perfil-cuerpo .v-fila-texto strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+@media (min-width: 1060px) {
+  .v-app .v-perfil-cuerpo {
+    grid-template-columns: minmax(16rem, 21rem) minmax(0, 1fr);
+    column-gap: clamp(24px, 3vw, 40px);
+  }
+  .v-app .v-perfil-cuerpo > [aria-labelledby="v-completos"] { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 900px) {
+  .v-app .v-salida > .v-solo-movil { display: inline-flex; }
+}
+
+.v-app :is(.mobile-action,.mobile-secondary):is(:hover,:focus-visible) { text-decoration: none; }
+
+.v-perfil-publico .mobile-public-record-link strong { text-decoration: none; }
+.v-perfil-publico .mobile-public-record-link:hover strong { color: var(--system); }
+.v-perfil-publico .mobile-public-record-link:hover { text-decoration: none; }
+.v-app .v-perfil-publico :is(.mobile-details,.mobile-secondary) { justify-self: start; }
+
+.v-app .v-perfil-cuerpo .v-fila .v-pill[data-turno=completo] { display: none; }
+
+/* Accepted desktop, refined for compact signing and long histories. */
+.v-app .v-preferencias-panel { grid-template-columns: 1fr; width: 184px; }
+.v-app .v-preferencias-panel .lang-switch { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; gap: 4px; padding: 4px; border-radius: 12px; }
+.v-app .v-preferencias-panel .lang-switch button { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; font: 600 .875rem/1 var(--body); letter-spacing: .02em; border-radius: 8px; }
+.v-app .v-salida { border-top: 0; padding-block: 8px 20px; }
+.v-app .v-perfil-cuerpo { padding-block-end: 24px; }
+.v-app .v-estado-firma { margin: 0; color: var(--muted); font-size: .9rem; }
+.v-app .v-consecuencia-ayuda { font-size: .85rem; color: var(--muted); }
+.v-app .v-consecuencia-ayuda p { margin-block-start: 8px; }
+.v-app .v-consecuencia-publica { font-size: .85rem; color: var(--muted); }
+.v-app .mobile-network-options label:has(:focus-visible) { outline: 2px solid var(--system); outline-offset: -4px; border-radius: 10px; }
+.v-app .v-metodo-firma { margin-block-start: 16px; padding-block-start: 8px; border-block-start: 1px solid var(--line); }
+@media (max-width: 560px) {
+  .v-app .v-portada { grid-template-columns: minmax(0, 1fr) clamp(78px, 26%, 100px); }
+}
+
+.v-app .v-qr { display: grid; justify-items: center; gap: 12px; padding: 16px; background: var(--panel); border-radius: 14px; }
+.v-app .v-qr img { width: min(100%, 240px); height: auto; border-radius: 8px; }
+.v-app .v-share-card { width: 100%; padding-block: 12px; border-block-start: 1px solid var(--line); }
+.v-app .v-share-card > summary { min-height: 44px; align-content: center; color: var(--system); cursor: pointer; }
+.v-app .v-share-card-content { display: grid; gap: 16px; margin-block-start: 12px; }
+.v-app .v-share-card label { display: grid; gap: 8px; font-size: .85rem; }
+.v-app .v-share-card input { min-width: 0; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
+.v-app .v-card-preview { width: min(100%, 340px); height: auto; border-radius: 12px; }
+
+.v-app .v-chain-action { display: grid; gap: 20px; min-width: 0; width: 100%; }
+@media (min-width: 1060px) {
+  .v-app .v-en-shell[data-vista=aporte] .v-hoja:has(.v-chain-action) { width: 100%; }
+  .v-app .v-chain-action[data-mode=invite] { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+  .v-app .v-chain-action[data-mode=invite] > form { grid-column: 1; grid-row: 1; }
+  .v-app .v-chain-action[data-mode=invite] > .v-invite-context { grid-column: 2; grid-row: 1; padding-inline-start: 32px; border-inline-start: 1px solid var(--line); }
+  .v-app .v-chain-action > .v-revision { width: 100%; }
+}
+
+/* Explicit content groups also keep spacing inside native details elements. */
+.v-app .v-share-card-actions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr)); gap: 12px; }
+.v-app .v-share-card-content > .mobile-secondary { width: min(100%,340px); }
+.v-app .v-share-card-actions > .mobile-secondary { width: 100%; min-height: 44px; padding-inline: 12px; font-size: .9rem; white-space: nowrap; }
+.v-app .share-actions { display: grid; gap: 16px; width: 100%; }
+.v-app .share-actions-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.v-app .share-actions-options > .mobile-secondary { width: 100%; min-width: 0; padding: 10px 12px; min-height: 44px; font-size: .9rem; }
+.v-app .share-actions-options[data-primary] { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.v-app .share-actions-options[data-primary] > .mobile-action { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.v-app .share-actions-options[data-primary] > .mobile-secondary { padding-inline: 4px; font-size: .8rem; }
+@media (max-width: 359px) {
+  .v-app .share-actions-options[data-primary] { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+.v-app .v-compartir-contenido { display: grid; gap: 20px; padding-block: 12px; }
+.v-app .v-share-card-embedded { padding-block: 16px 0; }
+.v-app .v-share-card-embedded h3 { font: 650 1rem/1.4 var(--body); }
+.v-app .v-invite-context { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.v-app .v-invite-context h2 { font: 650 1rem/1.4 var(--body); }
+.v-app .v-chain-action .v-invite-context blockquote { margin: 0; padding: 0; border: 0; background: none; font: 500 1.25rem/1.6 var(--body); overflow-wrap: anywhere; }
+.v-app .v-invite-form { width: 100%; min-width: 0; gap: 12px; }
+.v-app .v-chain-action .v-invite-open h2 { font: 700 1.375rem/1.25 var(--body); }
+.v-app .v-invite-open > .mobile-note { max-width: 48ch; font-size: .875rem; }
+.v-app .v-invite-open .share-actions { margin-block-start: 4px; }
+.v-app .v-chain-action .v-invite-recap h2 { color: var(--muted); font-size: .8125rem; }
+.v-app .v-chain-action .v-invite-recap blockquote { font-size: 1.0625rem; line-height: 1.55; }
+.v-app .v-chain-action .v-invite-receipt { justify-self: start; display: inline-flex; align-items: center; justify-content: start; width: fit-content; min-height: 44px; padding-inline: 0; font-size: .8125rem; }
+.v-app .v-invite-form > :is(input,button) { width: 100%; min-width: 0; }
+.v-app .v-invite-form > input { min-height: 48px; }
+.v-app .v-invite-form .v-metodo-firma { margin-block-start: 4px; }
+
+@media (min-width: 1160px) {
+  .v-app .v-share-card-embedded .v-share-card-content:has(.v-card-preview) { grid-template-columns: minmax(0,280px) minmax(0,1fr); align-items: start; }
+  .v-app .v-share-card-embedded .v-share-card-actions { grid-template-columns: 1fr; }
+}
+
+.v-app .v-invite-form > h2 { font: 650 1.1rem/1.4 var(--body); }
+.v-app .v-invite-account { padding-block: 8px; border-top: 1px solid var(--line); }
+.v-app .v-invite-account > summary { min-height: 44px; align-content: center; color: var(--system); cursor: pointer; }
+.v-app .v-invite-account > label { display: block; margin-block: 12px 8px; }
+.v-app .v-invite-account > input { width: 100%; min-height: 48px; }
+.v-app .v-en-shell .v-hoja:has(.v-chain-action[data-mode=invite]) { background: transparent; border: 0; }
+.v-app .v-en-shell .v-hoja:has(.v-chain-action[data-mode=invite]) > .mobile-content { padding: 0; }
+@media (max-width: 1059px) {
+  .v-app .v-chain-action[data-mode=invite] > .v-invite-form { order: 1; }
+  .v-app .v-chain-action[data-mode=invite] > .v-invite-context { order: 2; padding-block-start: 20px; border-top: 1px solid var(--line); }
+}
+
+.v-app .v-invite-person { border: 0; padding-block-start: 8px; }
+.v-app .v-invite-person > summary { display: flex; align-items: center; min-height: 44px; color: var(--system); cursor: pointer; }
+.v-app .v-invite-person[data-alternative] { margin-block-start: 8px; padding-block-start: 4px; border-block-start: 1px solid var(--line); border-radius: 0; }
+.v-app .v-invite-person[data-alternative] > summary { justify-content: space-between; gap: 12px; font-size: .875rem; }
+.v-app .v-invite-person[data-alternative] > summary::after { content: ''; width: 8px; height: 8px; margin-inline-end: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.v-app .v-invite-person[data-alternative][open] > summary::after { transform: rotate(225deg); }
+.v-app .v-invite-person-content { display: grid; gap: 12px; padding-block-start: 12px; }
+.v-app .v-invite-person-content > :is(input,button) { width: 100%; min-width: 0; }
+.v-app .v-invite-person-content > input { min-height: 48px; }
+
+.v-app .mobile-composer { padding-block-start: 20px; border-block-start: 1px solid var(--line); }
+.v-app .mobile-composer-writing { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.v-app .mobile-composer-writing > label { display: flex; align-items: center; min-height: 44px; font-weight: 600; }
+.v-app .mobile-composer .mobile-composer-field { border-radius: var(--organic-control); background: var(--bg); box-shadow: none; }
+.v-app .mobile-composer .mobile-composer-field textarea { padding: 14px; }
+.v-app .mobile-composer-extra :is(textarea,input) { border-radius: var(--organic-control); border-color: var(--organic-edge); background: var(--bg); }
+.v-app .v-en-shell .mobile-composer .mobile-composer-details { margin: 0; padding: 0; border: 0; border-block-start: 1px solid var(--line); border-radius: 0; }
+.v-app .mobile-composer .mobile-composer-disclosure { font-weight: 600; padding-inline: 4px; border-radius: 8px; }
+.v-app .mobile-composer-extra { gap: 24px; padding-block-start: 12px; }
+.v-app .mobile-composer-group { display: grid; gap: 8px; min-width: 0; }
+.v-app .mobile-composer-group > label { font-size: .875rem; font-weight: 550; line-height: 1.45; }
+.v-app .mobile-composer-extra textarea { min-height: 96px; padding: 12px; }
+.v-app .mobile-composer-recipient > :is(input,button) { width: 100%; min-width: 0; margin: 0; }
+.v-app .mobile-composer-recipient > p { grid-column: 1 / -1; margin: 0; overflow-wrap: anywhere; font-size: .875rem; }
+@media (min-width: 640px) {
+  .v-app .mobile-composer-recipient { grid-template-columns: minmax(0,1fr) auto; align-items: start; }
+  .v-app .mobile-composer-recipient > label { grid-column: 1 / -1; }
+  .v-app .mobile-composer-recipient > .mobile-secondary { padding-inline: 12px; font-size: .8125rem; }
+}
+.v-app .mobile-composer-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-block-start: 16px; border-top: 1px solid var(--line); }
+.v-app .mobile-composer-review-note { display: grid; gap: 4px; flex: 1 1 14rem; min-width: 0; }
+.v-app .mobile-composer-review-note > .v-metodo-firma { width: auto; min-width: 0; margin: 0; padding: 0; border: 0; }
+.v-app .mobile-composer-footer:has(.v-metodo-firma[open]) { align-items: flex-start; }
+.v-app .mobile-composer-review-note > .mobile-note,
+.v-app .mobile-composer-writing > .mobile-composer-hint { margin: 0; }
+.v-app .mobile-composer[data-request] .mobile-composer-writing > label { min-height: 0; }
+.v-app .mobile-composer-extra .mobile-secondary { width: fit-content; min-height: 44px; }
+.v-app .mobile-composer-footer > .mobile-action { margin-inline-start: auto; }
+@media (min-width: 1060px) {
+  .v-app .v-en-shell .v-hoja:has(.mobile-composer) > .mobile-content { padding: 24px; gap: 16px; }
+  .v-app .v-en-shell .v-hoja:has(.mobile-composer[data-request]) { width: min(100%, 63rem); }
+  .v-app .v-en-shell .v-hoja:has(.mobile-composer[data-request]) > .mobile-content {
+    padding: clamp(24px, 3vw, 40px);
+    gap: 14px;
+  }
+  .v-app .mobile-composer[data-request].mobile-actions {
+    grid-template-columns: minmax(0, 1.4fr) minmax(18rem, 1fr);
+    gap: 26px clamp(20px, 3vw, 40px);
+    align-items: start;
+  }
+  .v-app .mobile-composer[data-request] .mobile-composer-field > textarea { min-height: 12rem; }
+  .v-app .v-en-shell .mobile-composer[data-request] .mobile-composer-details {
+    min-width: 0;
+    padding-inline-start: clamp(20px, 2.4vw, 32px);
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--line);
+  }
+  .v-app .mobile-composer[data-request] .mobile-composer-details-heading {
+    display: block;
+    margin: 0 0 10px;
+    font: 650 1.125rem/1.35 var(--body);
+  }
+  .v-app .mobile-composer[data-request] .mobile-composer-disclosure { display: none; }
+  .v-app .mobile-composer[data-request] .mobile-composer-extra { display: grid; }
+  .v-app .mobile-composer[data-request] .mobile-composer-footer { grid-column: 1 / -1; }
+}

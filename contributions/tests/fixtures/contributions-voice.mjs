@@ -79,7 +79,7 @@ export async function voiceHidden(page) {
 
 export async function englishDarkConsent(page) {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Read in English', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Idioma', exact: true }).selectOption('en');
   await page.getByRole('button', { name: 'Switch to dark theme', exact: true }).click();
   const panel = page.locator('.voice-draft');
   await panel.getByRole('button', { name: 'Record a voice note' }).click();
@@ -88,7 +88,7 @@ export async function englishDarkConsent(page) {
   await snapshot(page, 'encuentro-390-oscuro-en', true);
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Switch to light theme', exact: true }).click();
-  await page.getByRole('button', { name: 'Leer en español', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('es');
   await page.setViewportSize({ width: 375, height: 629 });
 }
 

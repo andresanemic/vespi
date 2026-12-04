@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { Keypair } from '@stellar/stellar-sdk/base';
 import { buildEvidencePackage } from '../../../scripts/contributions-export.mjs';
 import { chainFixture } from '../../../tests/fixtures/contributions-chain.mjs';
 import { readEvidenceChain } from './chain-evidence.mjs';
@@ -22,6 +23,7 @@ function fixture(network: ContributionNetwork, options?: Parameters<typeof chain
   const { root, records, accept } = chainFixture(network, options);
   const byDigest = new Map(records.map(entry => [entry.index.digest, entry]));
   const byTransaction = new Map(records.map(entry => [entry.index.txHash, entry.horizon]));
+  const assignments = new Map<string, string>();
   async function request(input: URL | string | Request, init?: RequestInit) {
     assert.equal(init?.method, 'GET');
     const url = new URL(input instanceof Request ? input.url : input);
@@ -37,15 +39,21 @@ function fixture(network: ContributionNetwork, options?: Parameters<typeof chain
     }
     const entry = byDigest.get(id);
     if (!entry) return new Response(null, { status: 404 });
-    return url.searchParams.has('format') ? Response.json(entry.index) : new Response(entry.bytes);
+    const assignment = assignments.get(id);
+    return url.searchParams.has('format') ?
+      Response.json(entry.index, assignment ? { headers: { 'X-Vespi-Assignment': assignment } } : undefined) : new Response(entry.bytes);
   }
   const read = (path: string) => {
     const url = new URL('/api/contributions' + path, origin);
     url.searchParams.set('network', network);
     return request(url, { method: 'GET' });
   };
-  return { request, read, root, records, byDigest };
+  return { request, read, root, records, byDigest, assignments };
 }
+
+const assignmentFor = (networkId: string, root: string, contributor: string) => 'sep53:' +
+  Keypair.fromRawEd25519Seed(Buffer.alloc(32, 21))
+    .signMessage(JSON.stringify(['vespi:contribution-assignment:v1:' + networkId, root, contributor])).toString('base64');
 
 for (const network of ['testnet', 'mainnet'] as const) {
   test(network + ' verifies three canonical receipts and builds the package from the right Horizon', async () => {
@@ -73,6 +81,21 @@ test('accepting an earlier revision preserves all previous links in the package'
   assert.equal(bundle.receipts.length, 4);
   assert.equal(records.at(-1)?.receipt.subject, bundle.index.receipts[1].digest);
   assert.equal(bundle.index.receipts.at(-1)?.prev, bundle.index.receipts[2].digest);
+});
+
+test('package verifies the first delivery authorization on its own network', async () => {
+  const network = 'testnet';
+  const { request, root, records, assignments } = fixture(network, { revision: true });
+  const [, delivery, revision] = records;
+  const args = { origin, root, network, request } as const;
+  const proof = assignmentFor('stellar:testnet', root, delivery.receipt.actor);
+  assignments.set(delivery.index.digest, proof);
+  assert.equal((await buildEvidencePackage(args)).index.receipts[1].assignment, proof);
+  assignments.set(delivery.index.digest, assignmentFor('stellar:pubnet', root, delivery.receipt.actor));
+  await assert.rejects(buildEvidencePackage(args), /invalid delivery authorization/);
+  assignments.delete(delivery.index.digest);
+  assignments.set(revision.index.digest, proof);
+  await assert.rejects(buildEvidencePackage(args), /invalid delivery authorization/);
 });
 
 test('rejects changed receipt bytes before reading Horizon', async () => {
@@ -139,15 +162,37 @@ test('rejects an unsuccessful Horizon transaction or different Horizon envelope'
   await assert.rejects(buildEvidencePackage({ origin, root, network: 'testnet', request }), /does not match the verified index/);
 });
 
-test('CLI previews signed text, requires review before writing, and refuses replacement without --force', async t => {
-  const network = 'mainnet';
-  const { root, records, request } = fixture(network);
+const policyLimits = { maxFeeStroops: 200, validFrom: '2026-11-18T12:00:00.000Z', expiresAt: '2026-11-18T12:02:00.001Z' };
+
+test('testnet policy matches every verified sponsor, fee bid and close time', async () => {
+  const network = 'testnet';
+  const { request, root, records } = fixture(network);
+  const args = { origin, root, network, request } as const;
+  assert.deepEqual((await buildEvidencePackage({ ...args, policyLimits })).policy, {
+    network: 'stellar:testnet', sponsor: records[0].horizon.fee_account, ...policyLimits,
+  });
+  for (const invalid of [{ maxFeeStroops: 199 }, { validFrom: '2026-11-18T12:00:00.001Z' }, { expiresAt: '2026-11-18T12:02:00.000Z' }]) {
+    await assert.rejects(buildEvidencePackage({ ...args, policyLimits: { ...policyLimits, ...invalid } }), /outside the testnet sponsor policy/);
+  }
+  for (const differentSponsorAt of [0, 1, 2]) {
+    const mixed = fixture(network, { differentSponsorAt });
+    await assert.rejects(buildEvidencePackage({ origin, root: mixed.root, network, request: mixed.request, policyLimits }),
+      /testnet transactions must have one sponsor/);
+  }
+});
+
+for (const network of ['mainnet', 'testnet'] as const) test(network + ' CLI previews signed text and replaces reviewed packages atomically', async t => {
+  const mainnet = network === 'mainnet';
+  const horizon = mainnet ? 'https://horizon.stellar.org' : 'https://horizon-testnet.stellar.org';
+  const { root, records, request, assignments } = fixture(network);
+  const proof = assignmentFor(records[0].index.network, root, records[1].receipt.actor);
+  assignments.set(records[1].index.digest, proof);
   const pathsSeen = new Set<string>();
   const server = createServer(async (incoming, response) => {
     try {
       const path = incoming.url!;
       pathsSeen.add(path);
-      const url = new URL(path, path.startsWith('/transactions/') ? 'https://horizon.stellar.org' : origin);
+      const url = new URL(path, path.startsWith('/transactions/') ? horizon : origin);
       const mocked = await request(url, { method: incoming.method });
       response.writeHead(mocked.status, Object.fromEntries(mocked.headers));
       response.end(Buffer.from(await mocked.arrayBuffer()));
@@ -164,7 +209,7 @@ test('CLI previews signed text, requires review before writing, and refuses repl
     const real = fetch;
     globalThis.fetch = (input, init) => {
       const url = new URL(input);
-      if (url.origin === 'https://horizon.stellar.org') return real(${JSON.stringify(local)} + url.pathname, init);
+      if (url.origin === ${JSON.stringify(horizon)}) return real(${JSON.stringify(local)} + url.pathname, init);
       if (url.origin !== ${JSON.stringify(local)}) throw new Error('Unexpected network');
       return real(input, init);
     };
@@ -173,6 +218,13 @@ test('CLI previews signed text, requires review before writing, and refuses repl
   t.after(() => rm(tmp, { recursive: true, force: true }));
   const out = join(tmp, 'package');
   const args = ['--import', preload, script, '--network', network, '--chain', root, '--out', out, '--origin', local];
+  if (!mainnet) {
+    const limits = ['--max-fee-stroops', String(policyLimits.maxFeeStroops), '--valid-from', policyLimits.validFrom, '--expires-at', policyLimits.expiresAt];
+    for (const i of [0, 2, 4]) await assert.rejects(exec(process.execPath, [...args, ...limits.filter((_, j) => j !== i && j !== i + 1)]),
+      /testnet chain export requires/);
+    assert.equal(pathsSeen.size, 0);
+    args.push(...limits);
+  }
   records[1].horizon.successful = false;
   await assert.rejects(exec(process.execPath, args), /Horizon transaction failed/);
   assert.deepEqual(await readdir(tmp), []);
@@ -190,8 +242,16 @@ test('CLI previews signed text, requires review before writing, and refuses repl
   const reviewed = [...args, '--public-text-reviewed'];
   const { stdout } = await exec(process.execPath, reviewed);
   assert.deepEqual(preview(stdout), signedText);
-  assert.match(stdout, /Exported 3 receipts on mainnet/);
+  assert.match(stdout, new RegExp('Exported 3 receipts on ' + network));
   assert.match((await exec(process.execPath, [independent, out])).stdout, /checks passed for 3 receipts/);
+  const indexPath = join(out, 'index.json');
+  const published = JSON.parse(await readFile(indexPath, 'utf8'));
+  assert.equal(published.receipts[1].assignment, proof);
+  published.receipts[1].assignment = assignmentFor(mainnet ? 'stellar:testnet' : 'stellar:pubnet', root, records[1].receipt.actor);
+  await writeFile(indexPath, JSON.stringify(published));
+  await assert.rejects(exec(process.execPath, [independent, out]), /invalid assignment signature/);
+  published.receipts[1].assignment = proof;
+  await writeFile(indexPath, JSON.stringify(published));
   const readme = await readFile(join(out, 'README.md'), 'utf8');
   assert.match(readme, /Each receipt contains the statement and comment exactly as signed/);
   assert.match(readme, /published with the consent of both participants/);
@@ -205,9 +265,54 @@ test('CLI previews signed text, requires review before writing, and refuses repl
   assert.ok((await readdir(join(out, 'receipts'))).includes('stale.json'));
   await assert.rejects(exec(process.execPath, [...args, '--force']), /--public-text-reviewed/);
   assert.ok((await readdir(join(out, 'receipts'))).includes('stale.json'));
+  const policyPath = join(out, 'policy.json');
+  if (mainnet) await assert.rejects(readFile(policyPath), { code: 'ENOENT' });
+  else assert.deepEqual(JSON.parse(await readFile(policyPath, 'utf8')), {
+    network: 'stellar:testnet', sponsor: records[0].horizon.fee_account, ...policyLimits,
+  });
+  await writeFile(policyPath, 'previous policy');
+  if (!mainnet) {
+    const failure = 'data:text/javascript,' + encodeURIComponent(`
+      import fs from 'node:fs';
+      import { join } from 'node:path';
+      import { syncBuiltinESMExports } from 'node:module';
+      const rename = fs.promises.rename;
+      fs.promises.rename = async (source, target) => {
+        if (source.endsWith(join('next', 'policy.json'))) throw new Error('simulated policy write failure');
+        return rename(source, target);
+      };
+      syncBuiltinESMExports();
+    `);
+    await assert.rejects(exec(process.execPath, ['--import', failure, ...reviewed, '--force']), /simulated policy write failure/);
+    assert.equal(await readFile(policyPath, 'utf8'), 'previous policy');
+    assert.ok((await readdir(join(out, 'receipts'))).includes('stale.json'));
+  }
   await exec(process.execPath, [...reviewed, '--force']);
   assert.equal(await readFile(join(out, 'keep.txt'), 'utf8'), 'leave this file');
+  if (mainnet) await assert.rejects(readFile(policyPath), { code: 'ENOENT' });
+  else assert.equal(JSON.parse(await readFile(policyPath, 'utf8')).maxFeeStroops, policyLimits.maxFeeStroops);
   assert.match((await exec(process.execPath, [independent, out])).stdout, /checks passed for 3 receipts/);
+  if (!mainnet) {
+    const kernelVerifier = process.env.VESPI_KERNEL_VERIFIER;
+    await t.test('kernel CLI checks the exported testnet package with and without a wallet assignment',
+      { skip: kernelVerifier ? false : 'Set VESPI_KERNEL_VERIFIER to the kernel verifier/verify.mjs path' }, async () => {
+        assert.ok(kernelVerifier);
+        await rm(join(out, 'keep.txt'));
+        const verify = async () => {
+          const result = await exec(process.execPath, [kernelVerifier, '--offline', '--network', 'testnet', '--root', root, out]);
+          assert.match(result.stdout, /^CHECKED OFFLINE\r?$/m);
+          const permission = result.stdout.split(/\r?\n/).find(line => line.startsWith('Delivery permission:'));
+          console.log('CHECKED OFFLINE\n' + permission);
+          return permission;
+        };
+        assert.equal(await verify(), `Delivery permission: checked (SEP-53, ${records[0].receipt.actor})`);
+        assignments.delete(records[1].index.digest);
+        await exec(process.execPath, [...reviewed, '--force']);
+        const withoutPermission = JSON.parse(await readFile(indexPath, 'utf8'));
+        assert.ok(withoutPermission.receipts.every((entry: object) => !Object.hasOwn(entry, 'assignment')));
+        assert.equal(await verify(), 'Delivery permission: none in package');
+      });
+  }
 });
 
 test('the independent verifier rejects valid XDR signatures for invalid chain semantics', async t => {

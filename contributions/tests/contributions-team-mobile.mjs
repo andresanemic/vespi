@@ -117,7 +117,7 @@ try {
   await page.getByRole('button', { name: 'Entrar con passkey' }).click();
   await expect(page.getByText('Equipo Vespi', { exact: true })).toBeVisible();
   assert.notEqual(requests.at(-1).account, deviceAccount);
-  await page.getByRole('button', { name: 'Read in English' }).click();
+  await page.getByRole('combobox', { name: 'Idioma', exact: true }).selectOption('en');
   await expect(page.getByRole('heading', { name: 'Survey responses' })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();

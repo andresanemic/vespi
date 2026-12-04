@@ -1,4 +1,5 @@
 import { english } from './meridian-copy';
+import { networkCopy } from '../MobileFlowControls';
 import { vespiSocialLinks } from '../AppFooter';
 import { contributionNetwork, DEFAULT_NETWORK } from '@/lib/contributions/network';
 import { deriveRecordTitle, hasUnsupportedEncounterCharacters, isEncounterDate, isEncounterId } from '@/lib/contributions/encounters';
@@ -8,9 +9,11 @@ import { draftKey, guestDraft, readDraft, saveDraft } from '../composer-draft';
 import { hasPendingSubmission, readMobileIdentity } from '../mobile-identity';
 import { focusEvent, focusPhase, focusRoot, focusSignPath } from '@/lib/contributions/focus-event';
 import { watchLumaChange } from '@/lib/luma-event';
+import { readWalletSession, setWalletSession, walletCopy } from '../wallet-session';
 
 // HTML templates imported from VESPI_FRONTEND_MERIDIAN_AJUSTADO.html.
-export function mountMeridian(root, backend, entry, setTheme, network = DEFAULT_NETWORK) {
+/** @param {((frame: {locale: "es" | "en", modal: boolean, eligible: boolean, name: string | null, locked: string} | null) => void)} [publishFrame] */
+export function mountMeridian(root, backend, entry, setTheme, network = DEFAULT_NETWORK, publishFrame = undefined) {
 
 let locale;
 const t = text => locale === 'en' ? english[text] ?? text : text;
@@ -94,30 +97,43 @@ let sessionProblem;
 let authVersion = 0;
 let voice;
 
+// The one network control (same chip as the rest of /app): it lives in the header and either opens the
+// network sheet or says why the network can't change here.
 function networkOptions() {
   const canChoose = state.mainnetEligible && state.view !== 'detail';
-  if (!mainnet && !canChoose) return '';
   const label = mainnet ? 'Mainnet' : 'Testnet';
-  const indicator = (mainnet ? '<span class="mobile-network-dot" aria-hidden="true"></span>' : '') + label;
+  const chip = '<span class="mobile-network-dot" aria-hidden="true"></span><span class="mobile-network-label">' + label + '</span>';
+  const caret = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5"/></svg>';
+  const described = '';
+  if (!canChoose) {
+    const why = state.view === 'detail' ? t('Este registro vive en esta red; su red no se cambia.')
+      : state.accountId ? t('Mainnet todavía no está habilitado para tu cuenta.') : t('Entra con tu cuenta para cambiar de red.');
+    return `<div class="mobile-network" ${mainnet ? 'data-mainnet' : ''}>
+      <button type="button" class="mobile-network-chip" aria-expanded="false" aria-controls="meridian-network-why"
+        aria-label="${label}, ${t('red actual')}"${described} data-act="network-why">${chip}${caret}</button>
+      <p class="mobile-network-why" id="meridian-network-why" role="note" hidden>${why}</p>
+    </div>`;
+  }
   return `<div class="mobile-network" ${mainnet ? 'data-mainnet' : ''}>
-    ${canChoose ? `<button type="button" class="mobile-network-label" aria-haspopup="dialog"
-      aria-label="${label}, ${t('cambiar red')}" data-act="network">${indicator}
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5"/></svg>
-    </button>
-    <dialog class="mobile-bottom-sheet" aria-labelledby="meridian-network-heading">
+    <button type="button" class="mobile-network-chip" aria-haspopup="dialog"
+      aria-label="${label}, ${t('cambiar red')}"${described} data-act="network">${chip}${caret}</button>
+    <dialog closedby="any" class="mobile-bottom-sheet mobile-network-sheet" aria-labelledby="meridian-network-heading">
       <h2 id="meridian-network-heading">${t('Red de Stellar')}</h2>
+      <p class="mobile-note">${networkCopy[locale].intro}</p>
       <form data-network-form>
         <fieldset class="mobile-network-options" aria-labelledby="meridian-network-heading">
-          ${['testnet', 'mainnet'].map(option => `<label>
+          ${['testnet', 'mainnet'].map(option => `<label ${option === 'mainnet' ? 'data-mainnet' : ''}>
             <input type="radio" name="network" value="${option}" ${option === network ? 'checked' : ''}>
-            ${option === 'mainnet' ? 'Mainnet' : 'Testnet'}
+            <span class="mobile-network-option"><span>${option === 'mainnet' ? 'Mainnet' : 'Testnet'}</span>
+              <small>${option === 'mainnet' ? networkCopy[locale].real : t('Pruebas, sin dinero')}</small></span>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </label>`).join('')}
         </fieldset>
+        <p class="mobile-network-confirm" data-network-confirm role="status" hidden></p>
         <button class="btn primary">${t('Continuar')}</button>
         <button class="btn ghost" type="button" data-act="network-cancel">${t('Cancelar')}</button>
       </form>
-    </dialog>` : `<span class="mobile-network-label">${indicator}</span>`}
+    </dialog>
   </div>`;
 }
 
@@ -146,6 +162,10 @@ async function checkMainnet(account) {
 }
 
 function refreshNetworkOptions() {
+  if (el.firstElementChild?.hasAttribute('data-framed')) {
+    syncFrame(true);
+    return;
+  }
   const slot = root.querySelector('[data-network-options]');
   if (slot) slot.innerHTML = networkOptions();
 }
@@ -314,7 +334,7 @@ function statusText(record) {
    const v = state.view;
   const homeActive = ['home', 'wizard', 'example', 'how'].includes(v);
   const recordsActive = v === 'detail';
-   return `<button type="button" data-act="home" ${homeActive ? 'class="active" aria-current="page"' : ''}>${t('Inicio')}</button>
+   return `<button type="button" data-act="${v === 'wizard' || recordsActive ? 'dashboard' : 'home'}" ${homeActive && v !== 'wizard' ? 'class="active" aria-current="page"' : ''}>${t('Inicio')}</button>
     ${state.sessionName ? `<button type="button" data-act="records" ${recordsActive ? 'class="active" aria-current="page"' : ''}>${t('Mis aportes')}</button>
       <button type="button" data-act="account">${t('Mi cuenta')}</button>` : ''}`;
  }
@@ -324,42 +344,52 @@ function statusText(record) {
      : `<button type="button" data-act="login">${t('Iniciar sesión')}</button>
        ${mainnet ? '' : `<button type="button" data-act="register">${t('Crear cuenta')}</button>`}`;
  }
- function testnetBadge() {
-   return mainnet ? '' : '<span class="pill"><span class="dot" aria-hidden="true"></span> Stellar testnet</span>';
+ function syncFrame(framed) {
+  publishFrame?.(framed ? {
+    locale,
+    modal: Boolean(state.authModal),
+    eligible: state.mainnetEligible && state.view !== 'detail',
+    name: state.sessionName,
+    locked: state.view === 'detail' ? t('Este registro vive en esta red; su red no se cambia.')
+      : state.accountId ? t('Mainnet todavía no está habilitado para tu cuenta.') : t('Entra con tu cuenta para cambiar de red.'),
+  } : null);
  }
  function wrapper(content, recent = []) {
    const v = state.view;
    const recordsActive = v === 'detail';
-  const brand = className => `<button type="button" class="logo ${className}" data-act="home"
-    aria-label="${t('Vespi Contributions, Inicio')}"><small>Contributions</small></button>`;
+  const brand = className => `<button type="button" class="logo ${className}" data-act="${v === 'wizard' || recordsActive ? 'dashboard' : 'home'}"
+    aria-label="${t('Vespi Contributions, Inicio')}"></button>`;
   const dark = document.documentElement.dataset.theme === 'dark';
   const themeLabel = t(dark ? 'Cambiar al tema claro' : 'Cambiar al tema oscuro');
   const nav = navigation();
-  el.innerHTML = `<div class="app" data-view="${v}"${state.authModal ? ' inert' : ''}>
+  const framed = Boolean(publishFrame && (v === 'wizard' || content.includes('class="record-flow"')));
+  syncFrame(framed);
+  el.innerHTML = `<div class="app" data-view="${v}" ${framed ? 'data-framed=""' : ''}${state.authModal ? ' inert' : ''}>
     <aside class="sidebar">${brand('')}
       <nav class="nav" aria-label="${t('Navegación principal')}">${nav}</nav>
       ${recent.length ? recentEncounters(recent, 'rail-recent') : ''}
     </aside>
-    <main class="main">
+    <${framed ? 'div' : 'main'} class="main">
       <header class="topbar">
         <div class="topbar-main">
           ${brand('mobile-brand')}
-          <span class="workspace-title">${t(recordsActive ? 'Mis aportes' : 'Inicio')}</span>
+          <span class="workspace-title">${t(v === 'wizard' ? 'Registrar un aporte' : recordsActive ? 'Mis aportes' : 'Inicio')}</span>
           <div class="topbar-tools">
-            ${mainnet ? '' : `<div class="desktop-network">${testnetBadge()}</div>`}
-            <button type="button" class="locale-toggle" data-act="language"
-              aria-label="${locale === 'es' ? 'Read in English' : 'Leer en español'}">${locale === 'es' ? 'EN' : 'ES'}</button>
+            <div class="header-network" data-network-options>${networkOptions()}</div>
+            <select class="locale-toggle" data-language aria-label="${locale === 'es' ? 'Idioma' : 'Language'}">
+              <option value="es" lang="es" ${locale === 'es' ? 'selected' : ''}>ES</option><option value="en" lang="en" ${locale === 'en' ? 'selected' : ''}>EN</option></select>
             <button type="button" class="theme-toggle" data-act="theme" aria-label="${themeLabel}" title="${themeLabel}"><span aria-hidden="true"></span></button>
             <div class="session-actions">${sessionActions()}</div>
-            <button type="button" class="menu-toggle" data-act="menu" aria-controls="meridian-menu" aria-expanded="false">${t('Menú')}</button>
+            <button type="button" class="menu-toggle" aria-label="${t('Menú')}" data-act="menu" aria-controls="meridian-menu" aria-expanded="false"><span aria-hidden="true">☰</span></button>
           </div>
         </div>
         <nav id="meridian-menu" class="mobile-nav" aria-label="${t('Navegación principal')}" hidden>
-          ${nav}${state.sessionName ? '' : sessionActions()}${testnetBadge()}
+          ${nav}${state.sessionName ? '' : sessionActions()}
         </nav>
       </header>
       <div class="content${v==='home'?' app-home':''}">
-        <div data-network-options>${networkOptions()}</div>
+        ${readWalletSession() ? `<p class="mobile-note">${walletCopy[locale].records}
+          <button type="button" class="btn ghost" data-act="disconnect-wallet">${walletCopy[locale].signOut}</button></p>` : ''}
         ${sessionProblem && v !== 'detail' ? `<p class="mobile-mainnet-notice" role="alert">${t(mainnetErrors[sessionProblem])}</p>` : ''}
         ${content}</div>
       <footer class="app-footer">
@@ -367,7 +397,7 @@ function statusText(record) {
         <a href="${locale === 'es' ? '/contributions/es' : '/contributions'}">${t('¿Qué es Vespi Contributions?')}</a></div>
         <div class="footer-social">${vespiSocialLinks.map(([name, url]) => `<a href="${url}">${name}</a>`).join('')}</div>
       </footer>
-    </main>
+    </${framed ? 'div' : 'main'}>
   </div>${dialogMarkup()}`;
   syncVoice();
 }
@@ -402,7 +432,7 @@ function home() {
   </section>${!mainnet && focusRoot && focusPhase(Date.now()) === 'open' ? `<section class="home-announcement">
     <div><h2>${esc(announcement.title)}</h2><time datetime="${focusEvent.startsAt}">${esc(announcement.date)}</time></div>
     <div class="home-announcement-actions">
-    <a class="record-text-action" href="${focusSignPath(focusRoot, locale)}">${esc(announcement.attend)} <span aria-hidden="true">→</span></a></div>
+    <a class="record-text-action" href="${focusSignPath(focusRoot, locale)}">${esc(announcement.attend)} <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m96 48 80 80-80 80"/></svg></a></div>
   </section>` : ''}${priority}${recent.length ? recentEncounters(recent, 'mobile-recent') : ''}`, recent);
 }
 
@@ -421,7 +451,7 @@ function recordRow(record) {
       <span>${esc(encounterDate(record.date))} · ${esc(record.a)}${record.b ? t(' y ') + esc(record.b) : ''}
         ${record.visibility === 'public' ? '' : ' · ' + t('Privado')}</span>
     </span>
-    <span class="archive-record-state ${kind}">${esc(action || statusText(record))} <span aria-hidden="true">→</span></span>
+    <span class="archive-record-state ${kind}">${esc(action || statusText(record))} <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m96 48 80 80-80 80"/></svg></span>
   </button>`;
 }
 
@@ -482,11 +512,21 @@ function publicWizard(r) {
   const opposite = t(gave ? 'También me ayudó' : 'También le ayudé');
   const [title, content] = [
     [t('Registrar un aporte'), `<div class="record-choices">
-      <button class="record-choice" type="button" data-act="record-direction" data-id="a">${t('Ayudé a alguien')} <span aria-hidden="true">→</span></button>
-      <button class="record-choice" type="button" data-act="record-direction" data-id="b">${t('Alguien me ayudó')} <span aria-hidden="true">→</span></button>
+      <button class="record-choice" type="button" data-act="record-direction" data-id="a"
+        aria-labelledby="record-gave" aria-describedby="record-gave-hint">
+        <strong id="record-gave">${t('Ayudé a alguien')}</strong>
+        <small id="record-gave-hint">${t('Quien recibió la ayuda podrá revisar lo que hiciste.')}</small>
+        <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m96 48 80 80-80 80"/></svg>
+      </button>
+      <button class="record-choice" type="button" data-act="record-direction" data-id="b"
+        aria-labelledby="record-received" aria-describedby="record-received-hint">
+        <strong id="record-received">${t('Alguien me ayudó')}</strong>
+        <small id="record-received-hint">${t('Quien te ayudó podrá revisar lo que registres.')}</small>
+        <svg width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m96 48 80 80-80 80"/></svg>
+      </button>
     </div>`],
     [prompt, `<div class="mobile-composer-field">
-      <textarea id="record-text" aria-labelledby="record-heading" data-cid="${esc(primary.id)}" data-cfield="text" maxlength="1000" placeholder="${t('Escribe o usa el micrófono')}">${esc(primary.text)}</textarea>
+      <textarea id="record-text" aria-labelledby="record-heading" data-cid="${esc(primary.id)}" data-cfield="text" maxlength="1000" placeholder="${t('Describe el aporte')}">${esc(primary.text)}</textarea>
       <div data-voice-slot></div>
       ${!state.sessionName ? `<button data-wizard-signed-out type="button" class="record-mic" aria-label="${t('Grabar audio')}" data-act="record-voice">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6"/></svg></button>` : ''}
@@ -507,17 +547,20 @@ function publicWizard(r) {
     [t('¿Con quién?'), r.revisionOf ? `<p>${esc(r.b)}</p>` : recipientPicker(r)],
     [t('Revisa tu aporte'), recordReadout({ ...r, a: state.sessionName ?? t('Tú') }) + publicConsent()],
   ][state.step - 1];
-  const back = state.step === 1 ? 'home' : 'prev';
+  const back = state.step === 1 ? 'dashboard' : 'prev';
   wrapper(`<section class="record-flow" aria-labelledby="record-heading">
-    <button type="button" class="back" data-act="${back}">← ${t('Volver')}</button>
+    <div class="record-toolbar">
+      <button type="button" class="back" data-act="${back}"><svg style="rotate:180deg" width="18" height="18" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m96 48 80 80-80 80"/></svg> ${t('Volver')}</button>
+      ${state.step > 1 ? `<p class="record-step">${t('Paso {paso} de 4').replace('{paso}', state.step)}</p>` : ''}
+    </div>
     <div class="panel record-panel">
       <h1 id="record-heading">${title}</h1>
       ${state.resumedDraft ? `<div class="record-resumed"><p>${t('Retomaste tu borrador.')}</p>
-        <button type="button" class="btn ghost" data-act="record-restart">${t('Empezar de nuevo')}</button></div>
+        <button type="button" class="mobile-secondary" data-act="record-restart">${t('Empezar de nuevo')}</button></div>
         <dialog class="mobile-bottom-sheet record-restart-dialog" aria-labelledby="record-restart-heading">
           <h2 id="record-restart-heading">${t('¿Empezar de nuevo?')}</h2>
           <p>${t('Se borrará el borrador de este aporte.')}</p>
-          <button type="button" class="btn secondary" data-act="record-restart-confirm">${t('Borrar borrador')}</button>
+          <button type="button" class="btn secondary" data-act="record-restart-confirm">${t('Descartar aporte')}</button>
           <form method="dialog"><button class="btn ghost" autofocus>${t('Seguir editando')}</button></form>
         </dialog>` : ''}
       ${content}
@@ -699,15 +742,17 @@ function persistDraft() {
 }
 async function shareInvitation(record, share) {
   if (!record.inviteUrl) { notify(t('Aún no hay una invitación disponible.')); return; }
+  const url = new URL(record.inviteUrl, location.origin);
+  if (new URLSearchParams(location.search).has('lang')) url.searchParams.set('lang', locale);
   if (share && typeof navigator.share === 'function') {
     try {
-      await navigator.share(mainnet || record.visibility === 'public' ? { url: record.inviteUrl } : { title: record.title, url: record.inviteUrl });
+      await navigator.share(mainnet || record.visibility === 'public' ? { url: url.href } : { title: record.title, url: url.href });
       return;
     } catch (error) {
       if (error.name === 'AbortError') return;
     }
   }
-  await copyText(record.inviteUrl);
+  await copyText(url.href);
 }
 
 function setMenu(open) {
@@ -765,21 +810,25 @@ async function proceed(){
 }
 async function copySummary(r){const text=`VESPI · ${r.title}\n${r.date} · ${r.where||t("Sin lugar")}\n${t("Participantes")}:  ${r.a}${r.b?t(" y ")+r.b:''}\n${r.summary}\n${t("Aportes")}: \n${r.contributions.map(c=>'- '+cFrom(r,c)+' → '+cTo(r,c)+': '+c.text+(c.url?' ('+c.url+')':'')).join('\n')}\n${t("Estado")}:  ${status(r)[0]}.`;try{await navigator.clipboard.writeText(text);notify(t("Resumen copiado al portapapeles."))}catch{window.prompt(t('Copia el resumen:'),text)}}
 el.addEventListener('input',e=>{if(e.target.id==='date'){updateDraftDate(e.target);return}if(e.target.id==='auth-name')authName=e.target.value;if(state.view!=='wizard')return;const r=state.draft;if(e.target.dataset.bind){clearVoiceSuggestion();r[e.target.dataset.bind]=e.target.value;if(e.target.dataset.bind==='b'){delete r.bAccount;profileSearch=undefined}persistDraft()}if(e.target.dataset.cid){const c=r.contributions.find(x=>x.id===e.target.dataset.cid);if(c){clearVoiceSuggestion();c[e.target.dataset.cfield]=e.target.value;persistDraft()}}});
-el.addEventListener('change',e=>{if(e.target.id==='date'){updateDraftDate(e.target);return}if(state.view==='wizard'&&e.target.dataset.bind==='type'){state.draft.type=e.target.value;render()}});
+el.addEventListener('change',e=>{if(e.target.matches('[data-language]')){locale=e.target.value==='es'?'es':'en';setLocale(locale);const url=new URL(location.href);url.searchParams.set('lang',locale);history.replaceState(null,'',url);render();root.querySelector('[data-language]')?.focus();return}if(e.target.name==='network'&&e.target.closest('[data-network-form]')){const confirm=e.target.closest('form').querySelector('[data-network-confirm]');const picked=e.target.value;confirm.hidden=picked===network;confirm.toggleAttribute('data-mainnet',picked==='mainnet');confirm.textContent=picked==='mainnet'?networkCopy[locale].warning+' '+t('La pantalla se vuelve a abrir en mainnet.'):t('Vuelves a testnet: lo que firmes ahí no usa dinero.');return}if(e.target.id==='date'){updateDraftDate(e.target);return}if(state.view==='wizard'&&e.target.dataset.bind==='type'){state.draft.type=e.target.value;render()}});
 el.addEventListener('submit', event => {
   if (!event.target.matches('[data-network-form]')) return;
   event.preventDefault();
   const next = new FormData(event.target).get('network');
   event.target.closest('dialog').close();
-  if (!state.mainnetEligible || state.busy || next === network || !['mainnet', 'testnet'].includes(next)) return;
+  chooseNetwork(next);
+});
+function chooseNetwork(next) {
+  if (state.view === 'detail' || !state.mainnetEligible || state.busy || next === network || !['mainnet', 'testnet'].includes(next)) return;
   const params = new URLSearchParams({ lang: locale });
   const view = { wizard: state.legacyDraft ? 'borrador-encuentro' : 'registro', how: 'como', example: 'ejemplo' }[state.view];
   if (view) params.set('vista', view);
   const theme = new URL(location.href).searchParams.get('theme');
   if (theme) params.set('theme', theme);
   location.assign(withContributionNetwork('/app?' + params, next));
-});
+}
 el.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;
+ if (b.dataset.act === 'disconnect-wallet') { setWalletSession(); render(); return; }
 const act=b.dataset.act;
 const pending=['auth-complete','confirm-sign','anchor','edit','decline','find-recipient'].includes(act)||
   (act==='next'&&state.step===(state.legacyDraft?3:4)&&state.sessionName);
@@ -796,11 +845,14 @@ try { switch(act){
 case'network':{
  const sheet = root.querySelector('[data-network-form]')?.closest('dialog');
  sheet?.querySelector('form')?.reset();
+ const confirm = sheet?.querySelector('[data-network-confirm]');
+ if (confirm) confirm.hidden = true;
  sheet?.showModal();
  sheet?.querySelector(':checked')?.focus();
  break;
 }
 case'network-cancel':b.closest('dialog').close();break;
+case'network-why':{const why=root.querySelector('#meridian-network-why');const open=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',String(open));if(why)why.hidden=!open;break;}
 case'menu':setMenu(b.getAttribute('aria-expanded') !== 'true');break;
 case'theme':{
  const dark=document.documentElement.dataset.theme==='dark';
@@ -925,6 +977,8 @@ case'confirm-sign':{
  break;
 }
 case'home':go('home');break;
+case'dashboard':
+ location.assign(withContributionNetwork('/app?lang=' + locale, network));break;
 case'records':case'backrecords':
  location.assign(withContributionNetwork('/app?vista=aportes&lang=' + locale, network));break;
 case'how':go('how');break;
@@ -1043,7 +1097,9 @@ case'copy':r=state.records.find(x=>x.id===state.current);if(r)await copySummary(
 
  function scrollToView(view) {
    requestAnimationFrame(() => {
-     if (state.view === view) window.scrollTo(0, 0);
+     if (state.view !== view) return;
+     const pane = root.getRootNode().host?.closest('.v-main');
+     (pane ?? window).scrollTo(0, 0);
    });
  }
 
@@ -1154,7 +1210,7 @@ case'copy':r=state.records.find(x=>x.id===state.current);if(r)await copySummary(
        refreshNetworkOptions();
        root.querySelector('.session-actions').innerHTML=sessionActions();
        root.querySelector('.sidebar .nav').innerHTML=navigation();
-       root.querySelector('#meridian-menu').innerHTML=navigation()+testnetBadge();
+       root.querySelector('#meridian-menu').innerHTML=navigation();
        root.querySelectorAll('[data-wizard-signed-out]').forEach(node => node.remove());
        syncVoice();
      } else if(state.view!=='detail'&&!state.authModal)render();
@@ -1177,7 +1233,14 @@ case'copy':r=state.records.find(x=>x.id===state.current);if(r)await copySummary(
    render();scrollToView(next.view);
  };
  const stopAnnouncement = mainnet ? undefined : watchLumaChange(() => { if (state.view === 'home' && root.querySelector('.home-intro')) render(); });
- return { update, dispose() { stopAnnouncement?.(); stopVoice(); } };
+ return { update, chooseNetwork, openAccount: openDialog, changeLanguage() {
+   locale = locale === 'es' ? 'en' : 'es';
+   setLocale(locale);
+   const url = new URL(location.href);
+   url.searchParams.set('lang', locale);
+   history.replaceState(null, '', url);
+   render();
+ }, dispose() { stopAnnouncement?.(); stopVoice(); } };
 
 
 }

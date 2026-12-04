@@ -4,7 +4,8 @@ import { sufficient } from './kernel/authority.js';
 import { parseTime } from './kernel/time.js';
 
 // Accounts the sponsor pays for and whose profiles and photos are accepted. Null leaves every account
-// open, which is how testnet runs; mainnet requires CONTRIB_ALLOWED_ACCOUNTS_MAINNET.
+// open: testnet, and mainnet when CONTRIB_ALLOWED_ACCOUNTS_MAINNET is explicitly empty. Mainnet still
+// requires the setting to be present; a malformed nonempty value throws.
 export type AccountAllowlist = ReadonlySet<string> | null;
 
 type Env = Record<string, string | undefined>;

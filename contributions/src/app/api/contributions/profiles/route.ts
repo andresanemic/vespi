@@ -5,6 +5,7 @@ import { createProfileRegistry } from '@/lib/contributions/profile-registry';
 import { createProfile } from '@/lib/contributions/profile';
 import { accountNotAllowed, readContributionNetwork } from '@/lib/contributions/network-request';
 import { enabledAccountExists } from '@/lib/contributions/fee-bump-runtime';
+import { walletAccountAuthority } from '@/lib/contributions/wallet-account';
 
 export const dynamic = 'force-dynamic';
 const profileLimiter = createRateLimiter();
@@ -33,8 +34,11 @@ export async function POST(request: Request) {
   const registry = createProfileRegistry(env, fetch, network);
   const result = await createProfile({
     exists: key => enabledAccountExists(key, network, env),
+    walletAuthority: key => walletAccountAuthority(key, network),
     create: registry.create,
   }, undefined, network)(parsed.body);
-  const status = result.ok ? 200 : result.reason === 'profile-exists' ? 409 : result.reason === 'profile-account-required' || result.reason === 'profile-signature-required' ? 403 : result.reason === 'profile-unavailable' ? 503 : 400;
+  const status = result.ok ? 200 : result.reason === 'profile-exists' ? 409 :
+    ['profile-account-required', 'profile-signature-required', 'wallet-multisig'].includes(result.reason) ? 403 :
+      result.reason === 'profile-unavailable' ? 503 : result.reason === 'wallet-message-expired' ? 410 : 400;
   return Response.json(result, { status, headers: { 'Cache-Control': 'no-store' } });
 }

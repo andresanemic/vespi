@@ -1,3 +1,4 @@
+import { chooseLanguage } from './fixtures/choose-language.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -36,8 +37,8 @@ const json = (route, data, status = 200) => route.fulfill({
   json: data, status, headers: { 'Access-Control-Allow-Origin': '*' },
 });
 const warning = {
-  es: 'Esto queda en Stellar mainnet de forma permanente y se publica con su recibo.',
-  en: 'This stays on Stellar mainnet permanently and is published with its receipt.',
+  es: 'Esto queda en Stellar Mainnet de forma pública y permanente, con su recibo. Vespi patrocina el coste de publicación; este registro no transfiere dinero.',
+  en: 'This stays on Stellar Mainnet publicly and permanently, with its receipt. Vespi sponsors publication costs; this record does not transfer money.',
 };
 const ineligibleMainnet = 'Esta cuenta no está habilitada para firmar en Stellar mainnet.';
 let deny;
@@ -74,7 +75,7 @@ async function phone({ name, allow = false, network = 'testnet', width = 375, he
         return original(...args);
       };
     }
-    Object.defineProperty(navigator, 'share', { value: async ({ url }) => { window.lastVespiShare = url; } });
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ url }) => { window.lastVespiShare = url; } });
   }, { theme, lang });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -108,6 +109,11 @@ async function phone({ name, allow = false, network = 'testnet', width = 375, he
     if (area === 'network') {
       return json(route, { mainnet: enabled.has(url.searchParams.get('account')) });
     }
+    if (area === 'profiles' && selected === 'mainnet') {
+      assert.equal(route.request().method(), 'GET');
+      assert.ok(operation, 'the flow looks up one profile on its own network');
+      return json(route, {}, 404);
+    }
     if (area === 'profiles' || (area === 'account' && selected === 'testnet')) {
       assert.equal(url.searchParams.has('network'), false);
       if (area === 'profiles') {
@@ -123,8 +129,8 @@ async function phone({ name, allow = false, network = 'testnet', width = 375, he
       if (allow) enabled.add(body.publicKey);
       return json(route, { ok: false, reason: 'already-onboarded' }, 409);
     }
-    if (area === 'activity' && network === 'mainnet' && selected === 'testnet') {
-      // The signed-in dashboard initially lists testnet, before following the mainnet link.
+    if (area === 'activity' && selected !== network) {
+      // The records view may read both networks; signing stays on the fixture network.
       return json(route, { cursor: '0', entries: [] });
     }
     assert.equal(url.searchParams.get('network'), network === 'mainnet' ? 'mainnet' : null,
@@ -229,10 +235,12 @@ async function share(page, label, network) {
 
 async function signIn(page, name) {
   await goto(page, '/app?vista=aportes&lang=es');
-  await button(page, 'Crear una passkey').click();
+  await button(page, 'Crear cuenta con passkey').click();
   await page.getByLabel('Nombre para tu passkey').fill(name);
-  await button(page, 'Crear una passkey').click();
+  await button(page, 'Crear cuenta con passkey').click();
+  await page.getByRole('link', { name: 'Mi perfil', exact: true }).click();
   await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Mis aportes', exact: true }).click();
 }
 
 async function snapshot(page, label) {
@@ -256,7 +264,7 @@ async function checkWarning(page, lang, account, statement, comment) {
 
 async function acceptanceMatrix(page, account) {
   for (const lang of ['es', 'en']) {
-    if (lang === 'en') await button(page, 'Read in English').click();
+    if (lang === 'en') await chooseLanguage(page, 'en');
     const statement = lang === 'es' ? 'Acepto este aporte.' : 'I accept this contribution.';
     for (const theme of ['claro', 'oscuro']) {
       const target = theme === 'claro' ? 'light' : 'dark';
@@ -290,7 +298,7 @@ async function chain(network) {
   assert.deepEqual(a.auth(), { get: 0, create: 1 });
   assert.deepEqual(b.auth(), { get: 0, create: 1 });
   await captureMatrix(a, network, 'historial');
-  await link(a, '¿Necesitas ayuda? Pide un aporte').click();
+  await link(a, 'Pedir un aporte').click();
   await a.getByLabel('Escribe tu solicitud').fill('Revisa el documento público.');
   if (mainnet) {
     const selector = a.getByRole('dialog', { name: 'Red de Stellar' });
@@ -305,9 +313,9 @@ async function chain(network) {
     await snapshot(a, 'selector-de-red-375-claro-es');
     await button(selector, 'Cancelar').click();
     await switchNetwork('Testnet', 'Mainnet');
-    await expect(a).toHaveURL(origin + '/app?vista=aportes&lang=es&accion=pedir&network=mainnet');
+    await expect(a).toHaveURL(origin + '/app/pedir?lang=es&accion=pedir&network=mainnet');
     await switchNetwork('Mainnet', 'Testnet');
-    await expect(a).toHaveURL(origin + '/app?vista=aportes&lang=es&accion=pedir');
+    await expect(a).toHaveURL(origin + '/app/pedir?lang=es&accion=pedir');
     await expect(a.getByLabel('Escribe tu solicitud')).toHaveValue('Revisa el documento público.');
     await switchNetwork('Testnet', 'Mainnet');
     await expect(a.getByLabel('Escribe tu solicitud')).toHaveValue('');
@@ -338,7 +346,7 @@ async function chain(network) {
     await a.reload();
     await expect(a.getByLabel('Escribe tu solicitud')).toHaveValue('Revisa el documento público.');
   });
-  await button(a, 'Continuar').click();
+  await button(a, baseline ? 'Continuar' : 'Revisar solicitud').click();
   await count(a, 'recarga-revision', async () => {
     await a.reload();
     await expect(a.getByRole('heading', { name: 'Revisa tu solicitud' })).toBeVisible();
@@ -372,12 +380,23 @@ async function chain(network) {
     assert.equal(saved.testnet, null);
     assert.deepEqual(saved.mainnet, { ...retryRequest, digest: hash(retryRequest.bytes), network });
     const selectedUrl = a.url();
+    const warning = a.waitForEvent('dialog').then(async dialog => {
+      assert.equal(dialog.type(), 'confirm');
+      await dialog.dismiss();
+    });
+    await Promise.all([link(a, 'Vespi Contributions').click(), warning]);
+    await expect(a).toHaveURL(selectedUrl);
+    a.once('dialog', dialog => dialog.accept());
     await link(a, 'Vespi Contributions').click();
     await expect(a).toHaveURL(origin + '/app');
     await a.goBack();
     await expect(a).toHaveURL(selectedUrl);
     await expect(a.locator('.mobile-network-label')).toContainText('Mainnet');
-    await a.reload({ waitUntil: 'domcontentloaded' });
+    await expect.poll(() => a.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+    const acceptUnload = dialog => dialog.accept();
+    a.on('dialog', acceptUnload);
+    try { await a.reload({ waitUntil: 'domcontentloaded' }); }
+    finally { a.off('dialog', acceptUnload); }
     const count = a.auth().get;
     await checkWarning(a, 'es', actor, 'Revisa el documento público.', 'Mira el ejemplo.');
     await expect(link(a, 'Enlace de esta solicitud')).toHaveAttribute('href', /&network=mainnet$/);
@@ -389,8 +408,10 @@ async function chain(network) {
   assert.equal(a.auth().get - beforeRequest, mainnet ? Number(!beforeRequest) : 0);
   counts.push(['firmar-solicitud', a.auth().get - beforeRequest]);
   await captureMatrix(a, network, 'solicitud-lista');
-  const requestUrl = await share(a, 'Compartir solicitud', network);
   if (mainnet) {
+    const receiptUrl = new URL(await link(a, 'Abrir recibo público').getAttribute('href'), origin);
+    const requestUrl = '/app?continue=' + receiptUrl.searchParams.get('receipt') + '&network=mainnet&lang=es';
+    await expect(button(a, 'Compartir solicitud')).toHaveCount(0);
     const anon = await phone({ network, width: 390, height: 844, theme: 'dark', lang: 'en' });
     await goto(anon, requestUrl + '&lang=en');
     await expect(anon.getByText('Revisa el documento público.', { exact: true })).toBeVisible();
@@ -399,13 +420,17 @@ async function chain(network) {
     await anon.context().close();
     await goto(b, requestUrl);
     await expect(b.getByText('Revisa el documento público.', { exact: true })).toBeVisible();
+    await expect(b.getByRole('heading', { name: 'Solo lectura' })).toBeVisible();
+    await expect(b.getByLabel('Describe el aporte que entregas')).toHaveCount(0);
     await expect(b.locator('.mobile-network-label')).toHaveText('Mainnet');
   }
-  await button(a, 'Invita a quien entrega').click();
+  if (!mainnet) await button(a, 'Invita a quien entrega').click();
   if (mainnet) {
     const guest = await phone({ name: 'Participante sin habilitación', network });
     await signIn(guest, 'Participante sin habilitación');
     const account = people.get('Participante sin habilitación');
+    if (!await a.locator('.v-invite-person').evaluate(el => el.open)) await a.locator('.v-invite-person > summary').click();
+    if (!await a.locator('.v-invite-account').evaluate(el => el.open)) await a.locator('.v-invite-account > summary').click();
     const input = a.getByLabel('Cuenta de quien entrega (G…)');
     await input.fill(account);
     await button(a, 'Comprobar cuenta').click();
@@ -413,8 +438,7 @@ async function chain(network) {
     await expect(button(a, 'Firmar autorización de entrega')).toHaveCount(0);
     await snapshot(a, '77-1-cuenta-pegada');
 
-    await button(a, 'Buscar por nombre').click();
-    await a.getByLabel('Nombre o cuenta G').fill('sin habilitación');
+    await a.getByRole('textbox', {name: 'Buscar por nombre',exact:true}).fill('sin habilitación');
     await a.getByRole('button', { name: /^Participante sin habilitación · / }).click();
     await expect(a.locator('.mobile-message[role="alert"]')).toHaveText(ineligibleMainnet);
     await expect(button(a, 'Firmar autorización de entrega')).toHaveCount(0);
@@ -433,6 +457,8 @@ async function chain(network) {
     assert.equal(guest.auth().get, count);
     await guest.context().close();
   }
+  if (!await a.locator('.v-invite-person').evaluate(el => el.open)) await a.locator('.v-invite-person > summary').click();
+  if (!await a.locator('.v-invite-account').evaluate(el => el.open)) await a.locator('.v-invite-account > summary').click();
   await a.getByLabel('Cuenta de quien entrega (G…)').fill(people.get(helper));
   await button(a, 'Comprobar cuenta').click();
   if (mainnet) await checkWarning(a, 'es', people.get(asker), 'Revisa el documento público.', 'Mira el ejemplo.');
@@ -490,20 +516,20 @@ async function chain(network) {
   await captureMatrix(b, network, 'revision-entrega');
   const beforeDelivery = b.auth().get;
   await button(b, 'Firmar entrega').click();
-  await expect(button(b, 'Enviar para revisión')).toBeVisible();
+  await expect(button(b, 'Compartir enlace para revisión')).toBeVisible();
   assert.equal(b.auth().get - beforeDelivery, mainnet ? 1 : 0);
   counts.push(['firmar-entrega', b.auth().get - beforeDelivery]);
   await captureMatrix(b, network, 'entrega-lista');
-  const delivery = await share(b, 'Enviar para revisión', network);
+  const delivery = await share(b, 'Compartir enlace para revisión', network);
   await count(a, 'recarga-aceptacion', async () => {
     await goto(a, delivery);
     await a.reload();
-    await expect(button(a, 'Aceptar y firmar')).toBeVisible();
+    await expect(button(a, 'Firmar aceptación')).toBeVisible();
   });
   await captureMatrix(a, network, 'aceptar');
   if (mainnet) await acceptanceMatrix(a, people.get(asker));
   const beforeAccept = a.auth().get;
-  await button(a, mainnet ? 'Accept and sign' : 'Aceptar y firmar').click();
+  await button(a, mainnet ? 'Sign acceptance' : 'Firmar aceptación').click();
   const receipt = link(a, mainnet ? 'Open receipt' : 'Abrir recibo');
   await expect(receipt).toBeVisible();
   assert.equal(a.auth().get - beforeAccept, mainnet ? 1 : 0);
@@ -545,7 +571,7 @@ async function captureMatrix(page, network, screen, prepare) {
   if (!captureDir) return;
   const variants = [[375, 629], [390, 844]];
   for (const lang of ['es', 'en']) {
-    if (lang === 'en') await button(page, 'Read in English').click();
+    if (lang === 'en') await chooseLanguage(page, 'en');
     await prepare?.(lang);
     for (const [theme, color] of [['claro', 'light'], ['oscuro', 'dark']]) {
       if (await page.locator('html').getAttribute('data-theme') !== color) await page.locator('.theme-switch').click();
@@ -574,7 +600,7 @@ async function captureMatrix(page, network, screen, prepare) {
       }
     }
   }
-  await button(page, 'Leer en español').click();
+  await chooseLanguage(page, 'es');
   await page.locator('.theme-switch').click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.setViewportSize({ width: 375, height: 629 });
@@ -636,7 +662,7 @@ async function sessionEdges({ ed25519 }) {
     assert.equal(await page.evaluate(key => localStorage.getItem(key), draftKey), null);
   } else assert.deepEqual(await page.evaluate(() => indexedDB.databases()), []);
   await field.fill('Una solicitud privada');
-  await button(page, 'Continuar').click();
+  await button(page, baseline ? 'Continuar' : 'Revisar solicitud').click();
   await page.reload();
   await expect(button(page, 'Firmar')).toBeVisible();
   await button(page, 'Firmar').click();
@@ -703,42 +729,45 @@ async function evidenceChain(network) {
     assert.equal(delta, baseline && waiting ? 1 : 0, name);
     counts.push([name, delta]);
   }
-  await stage(a, 'historial', () => goto(a, dashboard), link(a, '¿Necesitas ayuda? Pide un aporte'));
+  await stage(a, 'historial', () => goto(a, dashboard), link(a, 'Pedir un aporte'));
   await captureMatrix(a, network, 'historial');
   await stage(a, 'redactar', () => goto(a, compose), requestField, true);
   await requestField.fill(draftText);
-  await commentField.fill(comment);
+  if (baseline) await commentField.fill(comment);
   if (!baseline) {
     const details = a.getByText('Más detalles', { exact: true });
     await details.focus();
     await expect(details).toBeFocused();
     await details.press('Space');
-    await a.getByRole('textbox', { name: '¿Con quién fue? (opcional)' }).fill(people.get(helper));
+    await commentField.fill(comment);
+    await a.getByRole('textbox', { name: '¿Ya sabes a quién pedirle ayuda?' }).fill(people.get(helper));
     await stage(a, 'recarga-redactar', () => a.reload(), requestField);
-    await expect(details.locator('..')).toHaveAttribute('open', '');
-    await expect(a.getByRole('textbox', { name: '¿Con quién fue? (opcional)' })).toHaveValue(people.get(helper));
-    await a.getByRole('textbox', { name: '¿Con quién fue? (opcional)' }).clear();
+    await expect(details).toHaveAttribute('aria-expanded', 'true');
+    await expect(a.getByRole('textbox', { name: '¿Ya sabes a quién pedirle ayuda?' })).toHaveValue(people.get(helper));
+    await a.getByRole('textbox', { name: '¿Ya sabes a quién pedirle ayuda?' }).clear();
     await details.click();
     await expect(requestField).toHaveValue(draftText);
     await expect(commentField).toHaveValue(comment);
-    await expect(a.locator('.mobile-network-label')).toContainText(network);
+    await expect(a.locator('.mobile-network-label')).toHaveText(network === 'mainnet' ? 'Mainnet' : 'Testnet');
   }
   await captureMatrix(a, network, 'redactar');
-  await button(a, 'Continuar').click();
+  await button(a, baseline ? 'Continuar' : 'Revisar solicitud').click();
   if (!baseline) {
     await stage(a, 'recarga-revision', () => a.reload(), button(a, 'Firmar'));
     await expect(a.getByText(comment, { exact: true })).toBeVisible();
-    await expect(button(a, 'Firmar')).toHaveAccessibleDescription('Puede pedir tu passkey');
+    await expect(button(a, 'Firmar')).toHaveAccessibleDescription(mainnet ? 'Puede pedir tu passkey' : '');
   }
   await captureMatrix(a, network, 'revision');
   const beforeRequest = a.auth().get;
   await button(a, 'Firmar').click();
   await expect(link(a, 'Abrir recibo público')).toBeVisible();
-  assert.equal(a.auth().get - beforeRequest, baseline ? 0 : 1);
+  assert.equal(a.auth().get - beforeRequest, baseline || !mainnet ? 0 : 1);
   counts.push(['firmar-solicitud', a.auth().get - beforeRequest]);
   if (!baseline) assert.equal(await a.evaluate(() => Object.keys(localStorage).filter(k => k.includes(':draft:')).length), 0);
   await captureMatrix(a, network, 'solicitud-lista');
-  await button(a, 'Invita a quien entrega').click();
+  if (baseline || !mainnet) await button(a, 'Invita a quien entrega').click();
+  if (!await a.locator('.v-invite-person').evaluate(el => el.open)) await a.locator('.v-invite-person > summary').click();
+  if (!await a.locator('.v-invite-account').evaluate(el => el.open)) await a.locator('.v-invite-account > summary').click();
   const accountField = a.getByLabel('Cuenta de quien entrega (G…)');
   await accountField.fill(people.get(helper));
   await button(a, 'Comprobar cuenta').click();
@@ -762,22 +791,57 @@ async function evidenceChain(network) {
   await captureMatrix(b, network, 'revision-entrega');
   const beforeDelivery = b.auth().get;
   await button(b, 'Firmar entrega').click();
-  await expect(button(b, 'Enviar para revisión')).toBeVisible();
-  assert.equal(b.auth().get - beforeDelivery, baseline ? 0 : 1);
+  await expect(button(b, 'Compartir enlace para revisión')).toBeVisible();
+  assert.equal(b.auth().get - beforeDelivery, baseline || !mainnet ? 0 : 1);
   counts.push(['firmar-entrega', b.auth().get - beforeDelivery]);
   await captureMatrix(b, network, 'entrega-lista');
-  const delivery = await share(b, 'Enviar para revisión', network);
+  const delivery = await share(b, 'Compartir enlace para revisión', network);
+  if (!baseline) {
+    await b.evaluate(() => {
+      window.vespiCopied = [];
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async value => { window.vespiCopied.push(value); },
+      } });
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
+        throw new DOMException('Canceled', 'AbortError');
+      } });
+    });
+    await button(b, 'Compartir enlace para revisión').click();
+    assert.deepEqual(await b.evaluate(() => window.vespiCopied), []);
+    await b.evaluate(() => { delete navigator.share; Object.defineProperty(navigator, 'share', { configurable: true, value: undefined }); });
+    await button(b, 'Compartir enlace para revisión').click();
+    await expect(b.locator('.v-feedback-message')).toHaveText('Enlace copiado. Envíalo a quien pidió el aporte.');
+    assert.deepEqual(await b.evaluate(() => window.vespiCopied), [delivery]);
+    await b.evaluate(() => {
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {
+        throw new DOMException('Unavailable', 'NotAllowedError');
+      } });
+    });
+    await button(b, 'Compartir enlace para revisión').click();
+    assert.deepEqual(await b.evaluate(() => window.vespiCopied), [delivery, delivery]);
+    await b.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); },
+      } });
+    });
+    await button(b, 'Copiar enlace').click();
+    const manual = b.getByLabel('Enlace para compartir', { exact: true });
+    await expect(manual).toBeFocused();
+    await expect(manual).toHaveValue(delivery);
+    assert.deepEqual(await b.evaluate(() => window.vespiCopied), [delivery, delivery]);
+  }
   if (!baseline) await stage(b, 'recarga-entrega-firmada', () => b.reload(), link(b, 'Ver el paso confirmado más reciente'));
-  await stage(a, 'aceptar', () => goto(a, delivery), button(a, 'Aceptar y firmar'), true);
-  if (!baseline) await stage(a, 'recarga-aceptacion', () => a.reload(), button(a, 'Aceptar y firmar'));
+  await stage(a, 'aceptar', () => goto(a, delivery), button(a, 'Firmar aceptación'), true);
+  if (!baseline) await stage(a, 'recarga-aceptacion', () => a.reload(), button(a, 'Firmar aceptación'));
   await captureMatrix(a, network, 'aceptar');
   const beforeAcceptance = a.auth().get;
-  await button(a, 'Aceptar y firmar').click();
+  await button(a, 'Firmar aceptación').click();
   await link(a, 'Abrir recibo').click();
-  await expect(a.getByRole('heading', { name: 'Firma y recibo verificados' })).toBeVisible();
-  assert.equal(a.auth().get - beforeAcceptance, baseline ? 0 : 1);
+  await expect(a.getByRole('heading', { name: 'Aporte aceptado', exact: true })).toBeVisible();
+  await expect(link(a, 'Verificar recibo en Stellar')).toBeVisible();
+  assert.equal(a.auth().get - beforeAcceptance, baseline || !mainnet ? 0 : 1);
   counts.push(['firmar-aceptacion', a.auth().get - beforeAcceptance]);
-  if (!baseline) await stage(a, 'recarga-recibo', () => a.reload(), a.getByRole('heading', { name: 'Firma y recibo verificados' }));
+  if (!baseline) await stage(a, 'recarga-recibo', () => a.reload(), a.getByRole('heading', { name: 'Aporte aceptado', exact: true }));
   await captureMatrix(a, network, 'recibo');
   assert.deepEqual([...networks[network].records.values()].map(record => record.draft.kind), ['REQUEST', 'CONTRIBUTE', 'ACCEPT']);
   if (!baseline) {
@@ -785,7 +849,27 @@ async function evidenceChain(network) {
       local: { ...localStorage }, session: { ...sessionStorage }, cookies: document.cookie, db: await indexedDB.databases(),
     }));
     assert.deepEqual(JSON.parse(storage.local['vespi-contributions:identity:v1']), { account: people.get(asker), displayName: asker });
-    assert.deepEqual(storage.db, []);
+    assert.ok(storage.db.every(db => db.name === 'vespi-session' && db.version === 1));
+    if (storage.db.length) {
+      const sessionKey = await a.evaluate(async () => {
+        const db = await new Promise((resolve, reject) => {
+          const open = indexedDB.open('vespi-session', 1);
+          open.onsuccess = () => resolve(open.result);
+          open.onerror = () => reject(open.error);
+        });
+        try {
+          const record = await new Promise((resolve, reject) => {
+            const request = db.transaction('keys').objectStore('keys').get('session');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          return { keys: Object.keys(record).sort(), account: record.publicKey,
+            extractable: record.key.extractable, type: record.key.type };
+        } finally { db.close(); }
+      });
+      assert.deepEqual(sessionKey, { keys: ['expires', 'key', 'publicKey'],
+        account: people.get(asker), extractable: false, type: 'private' });
+    }
     assert.deepEqual(storage.session, {});
     assert.equal(storage.cookies, '');
     assert.doesNotMatch(JSON.stringify(storage.local), /\bS[A-Z2-7]{55}\b|privateKey|seed|prf/i);
@@ -795,7 +879,7 @@ async function evidenceChain(network) {
       { account: people.get(asker), displayName: asker });
     await goto(b, compose);
     await b.getByLabel('Escribe tu solicitud').fill('Este borrador pertenece a Camila.');
-    await button(b, 'Continuar').click();
+    await button(b, 'Revisar solicitud').click();
     const wrong = b.auth().get;
     let signedPosts = 0;
     b.on('request', req => { if (req.method() === 'POST' && /receipts\/(prepare|anchor)/.test(req.url())) signedPosts++; });
@@ -806,7 +890,7 @@ async function evidenceChain(network) {
     const secondTab = await b.context().newPage();
     await goto(secondTab, compose);
     await expect(button(secondTab, 'Firmar')).toBeVisible();
-    await goto(b, dashboard);
+    await goto(b, '/app/perfil?lang=es' + suffix);
     b.once('dialog', dialog => dialog.accept());
     await button(b, 'Salir de la cuenta').click();
     await expect(button(b, 'Entrar con passkey')).toBeVisible();
@@ -868,9 +952,9 @@ async function legacyDevice() {
   const name = 'Participante con clave local';
   const page = await phone({ name, hasPrf: false });
   await goto(page, '/app?vista=aportes&lang=es');
-  await button(page, 'Crear una passkey').click();
+  await button(page, 'Crear cuenta con passkey').click();
   await page.getByLabel('Nombre para tu passkey').fill(name);
-  await button(page, 'Crear una passkey').click();
+  await button(page, 'Crear cuenta con passkey').click();
   await button(page, 'Usar clave en este dispositivo').click();
   await expect(page.getByText(name, { exact: true })).toBeVisible();
   const identity = 'vespi-contributions:identity:v1';
@@ -881,7 +965,7 @@ async function legacyDevice() {
   const count = page.auth().get;
   await goto(page, '/app?vista=aportes&accion=pedir&lang=es');
   await page.getByLabel('Escribe tu solicitud').fill('Solicitud de una cuenta anterior.');
-  await button(page, 'Continuar').click();
+  await button(page, baseline ? 'Continuar' : 'Revisar solicitud').click();
   assert.equal(page.auth().get, count);
   await button(page, 'Firmar').click();
   await expect(link(page, 'Abrir recibo público')).toBeVisible();
@@ -891,9 +975,53 @@ async function legacyDevice() {
   console.log('Identidad anterior sin marca de clave local: reabre sin WebAuthn y recupera su firmante al firmar.');
 }
 
+async function verifyDirectShare() {
+  for (const [width, height, theme] of [[375, 629, 'light'], [390, 844, 'dark'], [1440, 900, 'light'], [1440, 900, 'dark']]) {
+    const name = 'Solicitante ' + width + ' ' + theme;
+    const page = await phone({ name, allow: true, network: 'mainnet', width, height, theme });
+    try {
+      await signIn(page, name);
+      await goto(page, '/app/pedir?lang=es&network=mainnet');
+      await page.getByLabel('Escribe tu solicitud').fill('¿Me ayudas a revisar la guía de Stellar?');
+      await button(page, 'Revisar solicitud').click();
+      await button(page, 'Firmar').click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Comparte tu solicitud' })).toBeVisible();
+      await expect(button(page, 'Compartir solicitud')).toHaveCount(0);
+      await expect(link(page, 'Abrir recibo público')).toBeVisible();
+      await button(page, 'Crear enlace para recibir ayuda').click();
+      await expect(page.getByRole('heading', { name: 'Tu enlace está listo' })).toBeVisible();
+      const shareButton = button(page, 'Compartir enlace');
+      await expect(shareButton).toHaveClass('mobile-action');
+      const invite = await share(page, 'Compartir enlace', 'mainnet');
+      assert.ok(new URL(invite).hash);
+      await expect(page.locator('.v-invite-person')).not.toHaveAttribute('open', '');
+      const layout = await shareButton.evaluate(primary => {
+        const secondary = [...primary.parentElement.querySelectorAll('.mobile-secondary')];
+        return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          controls: [primary, ...secondary].map(el => Math.round(el.getBoundingClientRect().height)),
+          hierarchy: parseFloat(getComputedStyle(document.querySelector('.v-invite-open h2')).fontSize) >
+            parseFloat(getComputedStyle(document.querySelector('.v-invite-recap h2')).fontSize) };
+      });
+      assert.equal(layout.overflow, 0);
+      assert.equal(layout.controls.length, 4);
+      assert.ok(layout.controls.every(value => value >= 44));
+      assert.ok(layout.hierarchy);
+      await snapshot(page, 'compartir-' + width + '-' + theme);
+      await button(page, 'Mostrar QR').click();
+      await expect(button(page, 'Ocultar QR')).toBeVisible();
+      await button(page, 'Ocultar QR').click();
+      await page.locator('.v-invite-person > summary').click();
+      await expect(page.getByLabel('Buscar por nombre')).toBeVisible();
+      console.log(JSON.stringify({ width, theme, ...layout }));
+    } finally { await page.context().close(); }
+  }
+}
+
 try {
   if (captureDir) await mkdir(captureDir, { recursive: true });
-  if (evidence) {
+  if (process.env.VESPI_DIRECT_SHARE === '1') {
+    await verifyDirectShare();
+  } else if (evidence) {
     const verify = voiceEvidence ? evidenceVoice : evidenceChain;
     await verify('mainnet');
     await verify('testnet');

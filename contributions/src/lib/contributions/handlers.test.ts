@@ -59,6 +59,7 @@ function fixture(settings: Partial<typeof env> = {}) {
   const deps: Deps = {
     env: { ...env, ...settings }, now: () => instant, leases: createChannelLeases(),
     reserveSponsorBudget: async () => ({ state: 'reserved' }),
+    releaseSponsorBudget: async () => {},
     loadAccount: async (id: string) => { loaded.push(id); return new Account(id, '100'); },
     // By default the participant's account does not exist yet and no transaction is found by hash.
     findAccount: async (id: string) => { found.push(id); return null; },
@@ -465,7 +466,7 @@ test('a timeout with no transaction but the account sponsored by us answers ok w
   const a = await signedFor(deps, participant);
   let attempts = 0;
   deps.submit = async () => { attempts++; throw submissionTimeout(); };
-  deps.findAccount = async () => ({ sponsor: sponsor.publicKey() });
+  deps.findAccount = async () => attempts ? { sponsor: sponsor.publicKey() } : null;
   assert.deepEqual(await createAccountHandlers(deps).complete(a.body),
     { ok: true, hash: null, ledger: null, reconciled: true });
   assert.equal(attempts, 1);
@@ -477,8 +478,9 @@ test('a timeout with no transaction but the account sponsored by us answers ok w
 test('a timeout with no transaction and an account sponsored by others answers account-exists and keeps the lease', async () => {
   const { deps } = fixture({ CONTRIB_CHANNEL_SECRETS: channels[0].secret() });
   const a = await signedFor(deps, participant);
-  deps.submit = async () => { throw submissionTimeout(); };
-  deps.findAccount = async () => ({ sponsor: null });
+  let attempts = 0;
+  deps.submit = async () => { attempts++; throw submissionTimeout(); };
+  deps.findAccount = async () => attempts ? { sponsor: null } : null;
   assert.deepEqual(await createAccountHandlers(deps).complete(a.body), { ok: false, reason: 'account-exists' });
   deps.findAccount = async () => null;
   assert.deepEqual(await createAccountHandlers(deps).prepare({ publicKey: other.publicKey() }, 'other-ip'),
@@ -506,13 +508,48 @@ test('a timeout that cannot be reconciled keeps the lease and reports a Horizon 
     const a = await signedFor(deps, participant);
     let attempts = 0;
     deps.submit = async () => { attempts++; throw submissionTimeout(); };
-    deps[broken] = async () => { throw new Error('private network detail'); };
+    if (broken === 'getTransaction') deps.getTransaction = async () => { throw new Error('private network detail'); };
+    else deps.findAccount = async () => {
+      if (attempts) throw new Error('private network detail');
+      return null;
+    };
     assert.deepEqual(await createAccountHandlers(deps).complete(a.body), { ok: false, reason: 'horizon-error' });
     assert.equal(attempts, 1);
     deps.findAccount = async () => null;
     assert.deepEqual(await createAccountHandlers(deps).prepare({ publicKey: other.publicKey() }, 'other-ip'),
       { ok: false, reason: 'busy' });
   }
+});
+
+test('wallet completion frees its channel before reserving when the account appeared after prepare', async () => {
+  for (const existingSponsor of [null, sponsor.publicKey()]) {
+    const { deps, submitted } = fixture({ CONTRIB_CHANNEL_SECRETS: channels[0].secret() });
+    const prepared = await signedFor(deps, participant);
+    deps.findAccount = async id => id === participant.publicKey() ? { sponsor: existingSponsor } : null;
+    deps.reserveSponsorBudget = async () => assert.fail('must not reserve');
+    assert.deepEqual(await createAccountHandlers(deps).complete({ ...prepared.body, wallet: true }), existingSponsor
+      ? { ok: true, hash: null, ledger: null, reconciled: true }
+      : { ok: false, reason: 'account-exists' });
+    assert.equal(submitted.length, 0);
+    assert.equal((await signedFor(deps, other)).channel, prepared.channel);
+  }
+});
+
+test('a duplicate wallet completion cannot free a channel during submission', async () => {
+  const { deps } = fixture({ CONTRIB_CHANNEL_SECRETS: channels[0].secret() });
+  const { body, channel } = await signedFor(deps, participant);
+  const started = Promise.withResolvers<void>();
+  const submission = Promise.withResolvers<{ hash: string; ledger: number }>();
+  deps.submit = async () => { started.resolve(); return submission.promise; };
+  const handlers = createAccountHandlers(deps);
+  const first = handlers.complete({ ...body, wallet: true });
+  await started.promise;
+  deps.findAccount = async id => id === participant.publicKey() ? { sponsor: null } : null;
+  assert.deepEqual(await handlers.complete({ ...body, wallet: true }), { ok: false, reason: 'account-exists' });
+  assert.deepEqual(await handlers.prepare({ publicKey: other.publicKey() }, ip), { ok: false, reason: 'busy' });
+  submission.resolve({ hash: 'found', ledger: 123 });
+  assert.equal((await first).ok, true);
+  assert.equal((await signedFor(deps, other)).channel, channel);
 });
 
 test('account handlers map load and submit errors without leaking Horizon details', async () => {
@@ -787,6 +824,137 @@ test('onboarding and fee bump reserve against the same sponsor cap before submit
   assert.deepEqual(claims.map(claim => claim.stroops).sort((a, b) => a - b), [300, 10_000_300]);
   assert.ok(claims.every(claim => claim.sponsor === sponsor.publicKey()));
   assert.equal(submitted.length, 1);
+});
+
+test('a definite pre-ledger rejection returns the shared cap before a different receipt', async () => {
+  const { deps } = fixture();
+  const held = new Map<string, { txHash: string; stroops: number }>();
+  let used = 0;
+  deps.reserveSponsorBudget = async claim => {
+    const prior = held.get(claim.hash);
+    if (prior) return { state: 'duplicate', txHash: prior.txHash };
+    if (used + claim.stroops > 300) return { state: 'exhausted' };
+    used += claim.stroops;
+    held.set(claim.hash, { txHash: claim.txHash, stroops: claim.stroops });
+    return { state: 'reserved' };
+  };
+  deps.releaseSponsorBudget = async claim => {
+    const prior = held.get(claim.hash);
+    if (prior?.txHash !== claim.txHash) return;
+    held.delete(claim.hash);
+    used -= prior.stroops;
+  };
+  let submissions = 0;
+  deps.submit = async () => {
+    if (++submissions === 1) throw horizonError('tx_bad_auth');
+    return { hash: 'second-receipt', ledger: 123 };
+  };
+  const first = participantTx();
+  first.sign(participant);
+  const second = participantTx({ memo: Memo.hash(Buffer.alloc(32, 8)) });
+  second.sign(participant);
+  const handler = createFeeBumpHandler(deps);
+  assert.deepEqual(await handler({ xdr: first.toXDR(), participant: participant.publicKey() }),
+    { ok: false, reason: 'horizon-error' });
+  assert.equal(used, 0);
+  assert.deepEqual(await handler({ xdr: second.toXDR(), participant: participant.publicKey() }),
+    { ok: true, hash: 'second-receipt', ledger: 123 });
+  assert.equal(used, 300);
+});
+
+test('a definite onboarding rejection also returns its sponsor reservation', async () => {
+  const { deps } = fixture();
+  const body = await signedOnboarding(deps);
+  const released: string[] = [];
+  deps.releaseSponsorBudget = async claim => { released.push(claim.hash); };
+  deps.submit = async () => { throw horizonError('tx_bad_auth'); };
+  assert.deepEqual(await createAccountHandlers(deps).complete(body), { ok: false, reason: 'horizon-error' });
+  assert.equal(released.length, 1);
+});
+
+test('public mainnet refuses an unfunded signer before reserving sponsor budget', async () => {
+  const { deps } = fixture();
+  Object.assign(deps.env, Object.fromEntries(Object.entries(env).map(([key, value]) => [key + '_MAINNET', value])));
+  deps.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = '';
+  deps.network = 'mainnet';
+  deps.reserveSponsorBudget = async () => assert.fail('must not reserve');
+  deps.loadAccount = async () => { throw { response: { status: 404 } }; };
+  const tx = participantTx({ network: Networks.PUBLIC });
+  tx.sign(participant);
+  assert.deepEqual(await createFeeBumpHandler(deps)({ xdr: tx.toXDR(), participant: participant.publicKey() }),
+    { ok: false, reason: 'wallet-account-missing' });
+});
+
+test('public mainnet rejects a stale inner sequence before sponsor reservation', async () => {
+  const { deps } = fixture();
+  Object.assign(deps.env, Object.fromEntries(Object.entries(env).map(([key, value]) => [key + '_MAINNET', value])));
+  deps.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = '';
+  deps.network = 'mainnet';
+  deps.reserveSponsorBudget = async () => assert.fail('must not reserve');
+  deps.loadAccount = async id => new Account(id, '101');
+  const tx = participantTx({ network: Networks.PUBLIC });
+  tx.sign(participant);
+  assert.deepEqual(await createFeeBumpHandler(deps)({ xdr: tx.toXDR(), participant: participant.publicKey() }),
+    { ok: false, reason: 'retry' });
+});
+
+test('public mainnet refuses future time bounds before sponsor reservation', async () => {
+  const { deps } = fixture();
+  Object.assign(deps.env, Object.fromEntries(Object.entries(env).map(([key, value]) => [key + '_MAINNET', value])));
+  deps.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = '';
+  deps.network = 'mainnet';
+  deps.reserveSponsorBudget = async () => assert.fail('must not reserve');
+  const tx = new TransactionBuilder(new Account(participant.publicKey(), '100'), {
+    fee: '150', networkPassphrase: Networks.PUBLIC,
+    timebounds: { minTime: Math.floor(instant.getTime() / 1000) + 60,
+      maxTime: Math.floor(instant.getTime() / 1000) + 120 },
+  }).addMemo(Memo.hash(Buffer.alloc(32, 7)))
+    .addOperation(Operation.bumpSequence({ bumpTo: '102' })).build();
+  tx.sign(participant);
+  assert.deepEqual(await createFeeBumpHandler(deps)({ xdr: tx.toXDR(), participant: participant.publicKey() }),
+    { ok: false, reason: 'invalid-xdr' });
+});
+
+test('public mainnet admits only one sponsored hash per account sequence', async () => {
+  const { deps, submitted } = fixture();
+  Object.assign(deps.env, Object.fromEntries(Object.entries(env).map(([key, value]) => [key + '_MAINNET', value])));
+  deps.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = '';
+  deps.network = 'mainnet';
+  const slots = new Map<string, string>();
+  deps.reserveSponsorBudget = async claim => {
+    assert.ok(claim.slot);
+    const prior = slots.get(claim.slot);
+    if (prior) return { state: 'duplicate', txHash: prior };
+    slots.set(claim.slot, claim.txHash);
+    return { state: 'reserved' };
+  };
+  deps.getTransaction = async hash => ({ successful: true, ledger: 123 });
+  const a = participantTx({ network: Networks.PUBLIC });
+  a.sign(participant);
+  const b = participantTx({ network: Networks.PUBLIC, memo: Memo.hash(Buffer.alloc(32, 8)) });
+  b.sign(participant);
+  const handler = createFeeBumpHandler(deps);
+  assert.equal((await handler({ xdr: a.toXDR(), participant: participant.publicKey() })).ok, true);
+  assert.deepEqual(await handler({ xdr: b.toXDR(), participant: participant.publicKey() }),
+    { ok: true, hash: slots.values().next().value, ledger: 123, reconciled: true });
+  assert.equal(submitted.length, 1);
+});
+
+test('unknown outcomes and possibly paid failures keep the sponsor reservation', async () => {
+  for (const [error, record] of [[submissionTimeout(), null],
+    [{ response: { status: 500 } }, null],
+    [horizonError('tx_fee_bump_inner_failed'), null],
+    [horizonError('tx_fee_bump_inner_failed'), { successful: false, ledger: 123 }]] as const) {
+    const { deps } = fixture();
+    const released: string[] = [];
+    deps.submit = async () => { throw error; };
+    deps.getTransaction = async () => record;
+    deps.releaseSponsorBudget = async claim => { released.push(claim.hash); };
+    const tx = participantTx();
+    tx.sign(participant);
+    await createFeeBumpHandler(deps)({ xdr: tx.toXDR(), participant: participant.publicKey() });
+    assert.deepEqual(released, []);
+  }
 });
 
 test('Redis failure refuses to submit either sponsored transaction', async () => {

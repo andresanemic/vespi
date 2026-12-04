@@ -3,7 +3,7 @@ import { Keypair, StrKey } from '@stellar/stellar-sdk/base';
 import { contributionFailure, contributionNetworkFromQuery } from '../network-request';
 import { createRateLimiter } from '../rate-limit';
 import { createProfileRegistry } from '../profile-registry';
-import { readAccountAllowlist } from '../sponsor-policy';
+import { readAccountAllowlist, sponsorSetting } from '../sponsor-policy';
 import { reserveVoice, voiceAccounts } from './access';
 import { readVoiceAudio, voiceMediaType } from './audio';
 import { VOICE_AUTH_SECONDS, VOICE_MAX_BYTES, VOICE_MAX_SECONDS, VOICE_MIN_SECONDS,
@@ -37,10 +37,14 @@ function voiceAccess(env: Record<string, string | undefined>, network: 'testnet'
 
 function encounterMainnetError(env: Record<string, string | undefined>, account: string) {
   try {
+    if (sponsorSetting(env, 'CONTRIB_ALLOWED_ACCOUNTS', 'mainnet') === undefined) return 'mainnet-unavailable';
     const list = readAccountAllowlist(env, 'mainnet');
-    if (list) return list.has(account) ? undefined : 'account-not-allowed';
-  } catch { /* A malformed list closes mainnet. */ }
-  return 'mainnet-unavailable';
+    if (list && !list.has(account)) return 'account-not-allowed';
+    return undefined;
+  } catch {
+    // A malformed list closes mainnet.
+    return 'mainnet-unavailable';
+  }
 }
 
 export function createVoiceEligibility(env: Record<string, string | undefined> = process.env) {
@@ -100,8 +104,8 @@ const stellarKeys = /\b(?:[GSCXTL][A-Z2-7]{55}|B[A-Z2-7]{57}|M[A-Z2-7]{68}|P[A-Z
 
 function clean(raw: unknown, max: number) {
   if (typeof raw !== 'string') return '';
-  const value = raw.normalize('NFC').replace(/[\p{Cf}\u0000-\u0008\u000b-\u001f\u007f]/gu, ' ')
-    .replace(links, ' ').replace(stellarKeys, ' ').trim();
+  const value = raw.normalize('NFC').replace(/[\p{Cf}\u0000-\u0008\u000b-\u001f\u007f]/gu, '')
+    .replace(links, '').replace(stellarKeys, '').trim();
   const clipped = value.slice(0, max);
   return clipped.replace(/[\uD800-\uDBFF]$/u, '').trimEnd();
 }

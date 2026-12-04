@@ -10,7 +10,7 @@
 .enc-top > span { font-size: .85rem; color: var(--muted); }
 .enc-content { display: grid; align-content: start; gap: 1rem; max-width: 72rem; margin-inline: auto; padding: clamp(.9rem, 3vw, 2rem) clamp(.85rem, 3vw, 2rem) max(2rem, env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
 .enc-content h1 { font-family: var(--display); font-size: clamp(1.85rem, 6vw, 3.75rem); line-height: 1.05; margin: 0; max-width: 24ch; }
-.enc-content h1:focus { outline: none; }
+.enc-content h1:focus:not(:focus-visible) { outline: 0; }
 .enc-content h2 { font-family: var(--display); font-size: clamp(1.2rem, 4vw, 1.8rem); margin: 0; }
 .enc-content h3 { font-size: 1rem; margin: 0; }
 .enc-content p { margin: 0; }

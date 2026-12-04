@@ -1,5 +1,45 @@
 # Changelog
 
+## Instawards Chile · Week 4
+
+Evidence checked through December 4, 2026.
+
+In [Week 3](https://github.com/andresanemic/vespi/releases/tag/instawards-2026-week-3), someone outside the Vespi team checked a receipt we signed ourselves. In Week 4, three outside pairs used Vespi to record their own contributions on Stellar mainnet. Each completed the same three steps: request, delivery and acceptance. Trying the flow with other people also showed us where the app was making it hard to know what to do next.
+
+### Added
+
+- **Receipts from the external pilot.** Each pair produced a public result page and exported receipts. The requester signed the request and acceptance; the contributor signed the delivery. [Three completed chains](https://github.com/andresanemic/vespi/tree/instawards-2026-week-4/contributions/receipts/mainnet) · [Exports and verifier results](https://github.com/andresanemic/vespi/blob/instawards-2026-week-4/verifier/PILOT_RESULTS.md).
+- **A mainnet signature with an existing wallet.** Andrés used Varial to [sign a request on mainnet](https://vespi.xyz/app?receipt=6579dbc183132060bba13292f2d15603766e8ab0f56107113e7bd88f741ad0c5&network=mainnet). This followed last week’s Testnet trial and did not count as an external pilot case.
+- **Feedback from an outside evaluator.** Karen Giannetto, who is not on the Vespi team, reviewed two completed receipts and described when they would use them: “I would use it for help requests and to keep a record of the small contributions people in the tech community make to one another. That help is often forgotten, and it is good that it gets recorded and acknowledged by both sides.” (translated from Spanish). [Published assessment](https://docs.google.com/document/d/1wLvntvlbVzt2ky2jEa3zExHl3m518x8S2eIzFusjRmM/edit).
+
+### Changed
+
+- **The screen follows whoever signs next.** The contributor reviews and signs the delivery; the requester reviews what they received and signs the acceptance. On mainnet, the request can start before the contributor is known, but only the invited account can sign the first delivery, and only the requester can accept. Sharing a signed delivery for review keeps it in the same chain. [Flow and role changes](https://github.com/andresanemic/vespi/tree/instawards-2026-week-4/contributions/src/app/app).
+- **Account setup and signing feedback.** The entry screen now explains that creating a Passkey creates a Vespi account. During a signature, the app shows whether it is preparing the request, waiting for confirmation or sending it to Stellar. [Signing and onboarding changes](https://github.com/andresanemic/vespi/tree/instawards-2026-week-4/contributions/src/app/app).
+- **A more stable request form.** Details stay beside the editor on desktop and open below it on mobile. “Review request” opens the review without publishing or signing. [Composer changes](https://github.com/andresanemic/vespi/tree/instawards-2026-week-4/contributions/src/app/app/pedir).
+
+### Fixed
+
+- Direct links such as [Ask for help](https://vespi.xyz/app/pedir?lang=es&accion=pedir) no longer open the old sign-in screen. Opening sign-in help no longer moves the primary actions. Switching sections no longer flashes the previous content. Text fields no longer draw two focus outlines.
+- **Text and links.** You can select and copy text throughout the app, including contributions and receipts, and paste into the editor. Existing web links still open. The read-only notice now explains why an account cannot sign without offering a signing action. [Production app](https://vespi.xyz/app) · [Source snapshot of production commit `1533dd9`](https://github.com/andresanemic/vespi/blob/instawards-2026-week-4/contributions/README.md).
+
+### Progress vs. Week 3
+
+| Area | Week 3 | Week 4 |
+| --- | --- | --- |
+| Mainnet use | A complete team reference chain | Three eligible outside pairs, nine signed steps and three exportable receipts |
+| Verification | One clean-checkout result for the team chain | The pilot exports verified against Stellar; [independent reproduction](https://github.com/andresanemic/vespi/issues/3#issuecomment-7316860421) and [CI on the final tag](https://github.com/andresanemic/vespi/actions/workflows/ci.yml?query=branch%3Amaster) |
+| Existing wallet | Varial signed a Testnet request locally | A Mainnet request signed by a person using their existing Varial wallet |
+| Usefulness | The technical check could not assess it | [An outside evaluator’s assessment of completed receipts](https://docs.google.com/document/d/1wLvntvlbVzt2ky2jEa3zExHl3m518x8S2eIzFusjRmM/edit) |
+
+### What we learned
+
+A valid Stellar transaction is not necessarily the next step in the same contribution. During the field test, a link sent for review led to a new request instead of the original delivery. We had to show people whether they were starting a request or accepting what someone had already delivered. We verified all three steps against each chain, rather than counting transactions by themselves. The receipt shows what was signed; the evaluator’s assessment tells us whether that record was useful. The team reference, the separate test that included a Vespi team member, the focus group and the simulation were not counted as pilot cases.
+
+### Final release and evidence
+
+[Tagged release](https://github.com/andresanemic/vespi/releases/tag/instawards-2026-week-4) · [English README](https://github.com/andresanemic/vespi/blob/instawards-2026-week-4/contributions/README.md) · [Spanish quick start](https://github.com/andresanemic/vespi/blob/instawards-2026-week-4/contributions/guia-rapida-es.md) · [Acceptance report](https://github.com/andresanemic/vespi/blob/instawards-2026-week-4/docs/INSTAWARDS_ACCEPTANCE_REPORT.md).
+
 ## Instawards Chile · Week 3
 
 November 30–December 1, 2026 · Evidence checked through December 1

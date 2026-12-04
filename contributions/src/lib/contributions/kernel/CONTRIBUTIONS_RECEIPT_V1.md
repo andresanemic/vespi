@@ -1,4 +1,4 @@
-<!-- Kernel commit 1f558b8 (vespi kernel repo). Source: docs/CONTRIBUTIONS_RECEIPT_V1.md. Do not edit: change the source and re-copy. -->
+<!-- Kernel commit 005d7b8 (vespi kernel repo). Source: docs/CONTRIBUTIONS_RECEIPT_V1.md. Do not edit: change the source and re-copy. -->
 # Vespi Contributions receipt schema v1
 
 This document describes the receipt format implemented by `src/contributions.js`. The contribution schema version is `version: 1`.

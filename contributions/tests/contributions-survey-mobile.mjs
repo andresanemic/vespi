@@ -112,9 +112,9 @@ try {
   await page.getByRole('alert').getByText('Terminó el ensayo.').waitFor();
   assert.ok(await send.isDisabled());
   assert.equal(privateAnswers.size, 0);
-  await page.getByRole('button', { name: 'Read in English' }).click();
+  await page.getByRole('combobox', { name: 'Idioma', exact: true }).selectOption('en');
   await page.getByRole('alert').getByText('The rehearsal ended.').waitFor();
-  await page.getByRole('button', { name: 'Leer en español' }).click();
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('es');
   await Promise.all([
     page.waitForNavigation({ waitUntil: 'networkidle' }),
     page.getByRole('button', { name: 'Reabrir la encuesta' }).click(),
@@ -129,9 +129,9 @@ try {
   assert.equal([...privateAnswers.values()][0].answer.email, null);
 
   await page.goto(origin + '/app/encuesta', { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: 'Crear una passkey' }).click();
+  await page.getByRole('button', { name: 'Crear cuenta con passkey' }).click();
   await page.getByRole('textbox', { name: 'Nombre para tu passkey' }).fill('Ensayo');
-  await page.getByRole('button', { name: 'Crear una passkey' }).click();
+  await page.getByRole('button', { name: 'Crear cuenta con passkey' }).click();
   await fill(accountEmail);
   await send.click();
   await page.getByRole('alert').getByText('La huella que recibimos no coincide').waitFor();
@@ -156,8 +156,8 @@ try {
   await page.getByRole('button', { name: 'Comprobar de nuevo' }).click();
   await page.getByRole('link', { name: 'Abrir recibo público' }).click();
   await page.getByRole('heading', { name: 'Firma y recibo verificados' }).waitFor();
-  assert.ok(!(await page.locator('main').innerText()).includes(accountEmail));
-  assert.ok(!(await page.locator('main').innerText()).includes(salt));
+  assert.ok(!(await page.getByRole('main').innerText()).includes(accountEmail));
+  assert.ok(!(await page.getByRole('main').innerText()).includes(salt));
   assert.equal(privateAnswers.size, 2);
   assert.equal(profileReads, 2);
   console.log('Survey: anonymous and signed, stable retries, cohort cutoff, commitment validation, optional private download, recovery without session and verified public receipt.');

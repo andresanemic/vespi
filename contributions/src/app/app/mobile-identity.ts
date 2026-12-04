@@ -137,7 +137,7 @@ export function restoreMobileSession(): Promise<void> {
 }
 
 // fresh: signing on mainnet, which asks for the passkey unless it was used in the last two minutes.
-export async function requireMobileSigner(account: string, useDevice = false, fresh = false): Promise<Signer> {
+export async function requireMobileSigner(account: string, useDevice = false, fresh = false, onPasskey?: () => void): Promise<Signer> {
   const remembered = readMobileIdentity();
   if (remembered && remembered.account !== account) throw new FlowError('different-account');
   if (isEmbeddedBrowser(navigator.userAgent)) throw new FlowError('embedded');
@@ -153,6 +153,7 @@ export async function requireMobileSigner(account: string, useDevice = false, fr
     const rpId = location.hostname;
     const legacy = remembered?.account === account && !remembered.local;
     let canceled = false;
+    if (!local) onPasskey?.();
     const prf = local ? null : await unlockPasskey({ rpId }).catch(() => { canceled = true; return null; });
     const pair = prf ? await keypairFromPrf(prf, rpId) : undefined;
     const signer = pair ? signerFromKeypair(pair) : local || legacy || !canceled ? await loadDeviceKey().catch(() => null) : null;

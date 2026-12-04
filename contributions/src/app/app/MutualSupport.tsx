@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import type { Lang } from '@/lib/i18n';
 import type { ContributionNetwork } from '@/lib/contributions/network';
 import { loadChain } from './ChainAction';
-import { contributionLink, getDisplayName, withContributionNetwork } from './client';
+import { contributionLink, getFlowDisplayName, withContributionNetwork } from './client';
 import ShareActions from './ShareActions';
 
 const copies = {
@@ -55,7 +55,7 @@ export default function MutualSupport({ lang, first, second, network }: { lang: 
       }
       setPair({ first: initial, second: returning, people: {} });
       setShareUrl(location.origin + withContributionNetwork('/app?mutual=' + first + '&return=' + second, network));
-      void Promise.all([getDisplayName(a).catch(() => null), getDisplayName(b).catch(() => null)]).then(([aName, bName]) => {
+      void Promise.all([getFlowDisplayName(a, network).catch(() => null), getFlowDisplayName(b, network).catch(() => null)]).then(([aName, bName]) => {
         if (!controller.signal.aborted) setPair({ first: initial, second: returning,
           people: { ...(aName && { [a]: aName }), ...(bName && { [b]: bName }) } });
       });

@@ -68,6 +68,11 @@
 .voice-draft-compact .voice-consent { flex-direction: column; gap: 0; line-height: 1.25; }
 .voice-draft-compact .voice-status:not([hidden]) { margin-block: .25rem; }
 
+.mobile-composer-field > textarea {
+  resize: none;
+  field-sizing: content;
+  max-block-size: min(16rem, 36dvh);
+}
 .voice-draft.voice-draft-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -10,7 +10,7 @@ export const focusEvent = {
     es: {
       title: 'Aportar en Stellar: ¿se ve, se valora, se recompensa?',
       date: 'Conversación en línea · miércoles 25 de noviembre, 16:00 (hora de Chile)',
-      schedule: 'En línea, en español · miércoles 25 de noviembre de 2026, 16:00–17:00 (hora de Chile)',
+      schedule: 'En línea, en español · miércoles 25 de noviembre de 2026, 16:00-17:00 (hora de Chile)',
       action: 'Reservar mi lugar',
       attend: 'Firmar que asistí',
       details: 'Ver el evento',
@@ -18,7 +18,7 @@ export const focusEvent = {
     en: {
       title: 'Contributing to Stellar: is it seen, valued, rewarded?',
       date: 'Online conversation in Spanish · Wednesday, November 25, 16:00 Chile time (19:00 UTC)',
-      schedule: 'Online, in Spanish · Wednesday, November 25, 2026, 16:00–17:00 Chile time (19:00–20:00 UTC)',
+      schedule: 'Online, in Spanish · Wednesday, November 25, 2026, 16:00-17:00 Chile time (19:00-20:00 UTC)',
       action: 'Save my spot',
       attend: 'Sign that I attended',
       details: 'View the event',

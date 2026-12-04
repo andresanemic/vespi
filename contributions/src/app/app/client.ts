@@ -1,11 +1,13 @@
+import { flowName } from '@/lib/contributions/flow-name';
 import { Account, BASE_FEE, StrKey, FeeBumpTransaction, Keypair, Memo, Operation, Transaction, TransactionBuilder } from '@stellar/stellar-sdk/base';
 import { Buffer } from 'buffer';
 import { surveyMaxTime } from './encuesta/timebound';
 import { profileMessage } from '@/lib/contributions/profile-authorization';
 import { photoUploadMessage } from '@/lib/contributions/photo-authorization';
-import { signTransaction, type Signer } from '@/lib/contributions/keys';
+import { signTransaction, WalletError, type Signer } from '@/lib/contributions/keys';
 import { contributionNetwork, DEFAULT_NETWORK, type ContributionNetwork } from '@/lib/contributions/network';
 import { focusRoot } from '@/lib/contributions/focus-event';
+import { masterCanSign, walletAccountAuthority } from '@/lib/contributions/wallet-account';
 
 const api = '/api/contributions';
 const hashPattern = /^[0-9a-f]{64}$/;
@@ -127,7 +129,7 @@ export async function onboard(signer: Signer, network = DEFAULT_NETWORK) {
       action: 'prepare', publicKey: signer.publicKey,
     }, network);
     if (!result.ok) {
-      if (result.reason === 'already-onboarded') return;
+      if (result.reason === 'already-onboarded' || (signer.wallet && result.reason === 'account-exists')) return;
       if (result.reason !== 'busy' && result.reason !== 'rate_limited') throw new FlowError(result.reason);
       await pause(retryAfter * 1000);
       continue;
@@ -143,9 +145,9 @@ export async function onboard(signer: Signer, network = DEFAULT_NETWORK) {
     }
     await signTransaction(tx, signer);
     const { result: completed } = await post('/account', {
-      action: 'complete', xdr: tx.toXDR(), token: result.token,
+      action: 'complete', xdr: tx.toXDR(), token: result.token, ...(signer.wallet && { wallet: true }),
     }, network);
-    if (completed.ok || completed.reason === 'already-onboarded') return;
+    if (completed.ok || completed.reason === 'already-onboarded' || (signer.wallet && completed.reason === 'account-exists')) return;
     if (completed.reason !== 'retry') throw new FlowError(completed.reason);
     await pause(1000);
   } while (Date.now() < until);
@@ -170,6 +172,10 @@ export async function getDisplayName(account: string, network = DEFAULT_NETWORK)
   return displayName;
 }
 
+export async function getFlowDisplayName(account: string, network: ContributionNetwork) {
+  return flowName(selected => getDisplayName(account, selected), network);
+}
+
 export type DirectoryProfile = { account: string; displayName: string };
 
 export async function readProfilePage(cursor: string, network = DEFAULT_NETWORK) {
@@ -185,18 +191,35 @@ export async function readProfilePage(cursor: string, network = DEFAULT_NETWORK)
     StrKey.isValidEd25519PublicKey(profile.account) && typeof profile.displayName === 'string' && validDisplayName(profile.displayName)) };
 }
 
-export async function publishDisplayName(signer: Signer, displayName: string, network = DEFAULT_NETWORK) {
+export async function publishDisplayName(signer: Signer, displayName: string, network = DEFAULT_NETWORK,
+  expiresAt = Math.floor(Date.now() / 1000) + 120) {
   const account = signer.publicKey;
-  const expiresAt = Math.floor(Date.now() / 1000) + 120;
-  const signature = Buffer.from(await signer.sign(profileMessage(account, displayName, expiresAt, network))).toString('hex');
-  const { result } = await post('/profiles', { account, displayName, expiresAt, signature }, network);
+  const message = profileMessage(account, displayName, expiresAt, network);
+  if (signer.wallet && !await walletAccountExists(account, network)) throw new WalletError('wallet-account-missing');
+  const signature = signer.wallet ? await signer.wallet.signMessage(message) : Buffer.from(await signer.sign(message)).toString('hex');
+  const { result } = await post('/profiles', { account, displayName, expiresAt, signature, ...(signer.wallet && { scheme: 'sep53' }) }, network);
   if (result.ok) return displayName;
   if (result.reason === 'profile-exists') {
     const existing = await getDisplayName(account, network);
     if (existing !== null) return existing;
   }
+  if (signer.wallet && ['wallet-message-expired', 'wallet-multisig', 'profile-account-required'].includes(result.reason)) {
+    throw new WalletError(result.reason === 'profile-account-required' ? 'wallet-account-missing' : result.reason);
+  }
   throw new FlowError(network === 'mainnet' && (result.reason === 'account-not-allowed' || result.reason === 'mainnet-unavailable')
     ? result.reason : 'profile-unavailable');
+}
+
+export async function walletAccountExists(account: string, network: ContributionNetwork) {
+  const authority = await walletAccountAuthority(account, network).catch(() => { throw new WalletError('account-unavailable'); });
+  if (authority === 'multisig') throw new WalletError('wallet-multisig');
+  return authority === 'allowed';
+}
+
+export async function requireWalletMainnet(account: string, network: ContributionNetwork) {
+  if (network === 'mainnet' && !await canUseMainnet(account).catch(() => { throw new FlowError('mainnet-unavailable'); })) {
+    throw new FlowError('account-not-allowed');
+  }
 }
 
 export function makeRequest(actor: string, statement: string, comment: string | null) {
@@ -294,27 +317,47 @@ export function clearAttempt(actor: string, attempt: Attempt, focusRecord = fals
   } catch {}
 }
 
-export async function prepareRequest(draft: ReceiptDraft, signer: Signer, surveyDeadline?: number | null, network = DEFAULT_NETWORK): Promise<Attempt> {
+export async function prepareRequest(draft: ReceiptDraft, signer: Signer, surveyDeadline?: number | null, network = DEFAULT_NETWORK, onWalletPrompt?: () => void): Promise<Attempt> {
   const { horizon, passphrase } = contributionNetwork(network);
+  if (signer.wallet && (signer.publicKey !== draft.actor || !['REQUEST', 'CONTRIBUTE', 'ACCEPT'].includes(draft.kind))) {
+    throw new FlowError('wallet-account');
+  }
   const { result } = await post<{ bytes: string; digest: string }>('/receipts/prepare', draft, network);
   if (!result.ok) throw new FlowError(result.reason);
   await verifyPrepared(result.bytes, result.digest, draft);
   const accountUrl = horizon + '/accounts/' + signer.publicKey;
-  let source = await fetch(accountUrl, { signal: AbortSignal.timeout(12_000) });
+  let source = await fetch(accountUrl, { signal: AbortSignal.timeout(12_000), ...(signer.wallet && { cache: 'no-store' }) }).catch(error => {
+    if (signer.wallet) throw new WalletError('account-unavailable');
+    throw error;
+  });
+  if (signer.wallet && source.status === 404) throw new WalletError('wallet-account-missing');
   if (network === 'mainnet' && source.status === 404) {
     await onboard(signer, network);
     source = await fetch(accountUrl, { signal: AbortSignal.timeout(12_000) });
   }
   if (network === DEFAULT_NETWORK && source.status === 404) throw new FlowError('testnet-account-missing');
-  if (!source.ok) throw new FlowError('account-unavailable');
-  const { sequence } = await source.json();
-  if (typeof sequence !== 'string' || !/^\d+$/.test(sequence)) throw new FlowError('account-unavailable');
+  if (!source.ok) throw signer.wallet ? new WalletError('account-unavailable') : new FlowError('account-unavailable');
+  const record = await source.json().catch(error => {
+    if (signer.wallet) throw new WalletError('account-unavailable');
+    throw error;
+  });
+  if (signer.wallet) {
+    let canSign;
+    try { canSign = masterCanSign(signer.publicKey, record); }
+    catch { throw new WalletError('account-unavailable'); }
+    if (!canSign) throw new WalletError('wallet-multisig');
+  }
+  const { sequence } = record;
+  if (typeof sequence !== 'string' || !/^\d+$/.test(sequence)) {
+    throw signer.wallet ? new WalletError('account-unavailable') : new FlowError('account-unavailable');
+  }
   const maxTime = draft.kind === 'SURVEY' ? surveyMaxTime(Date.now(), surveyDeadline) : undefined;
   if (maxTime === null) throw new FlowError('survey-closed');
   const builder = new TransactionBuilder(new Account(signer.publicKey, sequence), { fee: BASE_FEE, networkPassphrase: passphrase })
     .addOperation(Operation.bumpSequence({ bumpTo: '0' }))
     .addMemo(Memo.hash(result.digest));
   const tx = (maxTime === undefined ? builder.setTimeout(120) : builder.setTimebounds(0, maxTime)).build();
+  if (signer.wallet) onWalletPrompt?.();
   await signTransaction(tx, signer);
   return { bytes: result.bytes, digest: result.digest, xdr: tx.toXDR(), ...(network === 'mainnet' && { network }) };
 }
@@ -339,9 +382,50 @@ export async function readChainHead(root: string, signal: AbortSignal, network =
   return status.head;
 }
 
+type ReceiptRead = { controller: AbortController; promise: Promise<PublicReceipt>; readers: number };
+const receiptReads = new Map<string, ReceiptRead>();
+
 export function readReceipt(digest: string, signal: AbortSignal, scope: 'all', network?: ContributionNetwork): Promise<PublicReceipt>;
 export function readReceipt(digest: string, signal: AbortSignal, scope?: undefined, network?: ContributionNetwork): Promise<ChainReceipt>;
 export async function readReceipt(digest: string, signal: AbortSignal, scope?: 'all', network = DEFAULT_NETWORK): Promise<PublicReceipt> {
+  signal.throwIfAborted();
+  const key = [network, scope ?? 'chain', digest].join(':');
+  let active = receiptReads.get(key);
+  if (!active) {
+    const controller = new AbortController();
+    const created: ReceiptRead = {
+      controller, readers: 0,
+      promise: verifyReceipt(digest, controller.signal, scope, network).finally(() => {
+        if (receiptReads.get(key) === created) receiptReads.delete(key);
+      }),
+    };
+    receiptReads.set(key, created);
+    active = created;
+  }
+
+  // Coalesce concurrent reads only; each caller can still cancel independently.
+  // Never cache completed results or share a stale chain head.
+  const read = active;
+  read.readers++;
+  return new Promise((resolve, reject) => {
+    const abort = () => finish(() => reject(signal.reason));
+    function finish(done: () => void) {
+      signal.removeEventListener('abort', abort);
+      if (--read.readers === 0 && receiptReads.get(key) === read) {
+        receiptReads.delete(key);
+        read.controller.abort();
+      }
+      done();
+    }
+    signal.addEventListener('abort', abort, { once: true });
+    read.promise.then(
+      value => { if (!signal.aborted) finish(() => resolve(value)); },
+      error => { if (!signal.aborted) finish(() => reject(error)); },
+    );
+  });
+}
+
+async function verifyReceipt(digest: string, signal: AbortSignal, scope: 'all' | undefined, network: ContributionNetwork): Promise<PublicReceipt> {
   if (!hashPattern.test(digest)) throw new FlowError('receipt-not-found');
   const url = api + '/receipts/' + digest;
   const [receiptResponse, indexResponse] = await Promise.all([

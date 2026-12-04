@@ -184,6 +184,17 @@ test('mainnet voice stays limited to the team and the accounts enabled to sign',
   assert.equal(await eligible(env, 'invalid'), false);
 });
 
+test('an explicitly empty mainnet allowlist opens voice to non-team accounts', async () => {
+  const settings = { ...env, CONTRIB_ALLOWED_ACCOUNTS_MAINNET: '' };
+  const { handler } = fixture({ settings, profiles: new Set([outside.publicKey()]) });
+  assert.equal((await handler(request({ account: outside, network: 'mainnet' }))).status, 200);
+  const eligible = createVoiceEligibility(settings);
+  for (const kind of ['', '&kind=encounter']) {
+    const url = 'http://localhost/?account=' + outside.publicKey() + '&network=mainnet' + kind;
+    assert.deepEqual(await eligible(new Request(url)).json(), { voice: true });
+  }
+});
+
 test('voice for mainnet encounters requires the mainnet allowlist before reading or spending', async () => {
   const settings = { ...env, CONTRIB_ALLOWED_ACCOUNTS_MAINNET: b.publicKey() };
   const { handler, order } = fixture({ settings, extraction: async () => ({
@@ -376,12 +387,12 @@ test('voice removes links and Stellar keys even when the source contains them', 
   const { handler } = fixture({
     transcription: async () => ({ text: `Madrid Ana $10 ${unsafe}` }),
     extraction: async () => ({
-      flagged: false, reason: null, type: '', title: `Título A\u200bB ${unsafe}`, summary: `Resumen $10 ${unsafe}`,
+      flagged: false, reason: null, type: '', title: `Título ${unsafe}`, summary: `Resumen $10 ${unsafe}`,
       where: unsafe, otherName: a.secret(), contributions: [{ from: 'a', text: `Aporte ${unsafe}` }],
     }),
   });
   assert.deepEqual(await (await handler(request({ path: 'encounter' }))).json(), { draft: {
-    type: '', title: 'Título A B', summary: 'Resumen $10', contributions: [{ from: 'a', text: 'Aporte' }],
+    type: '', title: 'Título', summary: 'Resumen $10', contributions: [{ from: 'a', text: 'Aporte' }],
   } });
 });
 

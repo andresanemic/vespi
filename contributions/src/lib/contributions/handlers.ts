@@ -6,7 +6,7 @@ import {
   type Account, type FeeBumpTransaction, BASE_FEE, Keypair, StrKey, Transaction, TransactionBuilder,
 } from '@stellar/stellar-sdk/base';
 import { checkOnboarding, checkParticipantTx, ONBOARDING_RESERVE_STROOPS, readSponsorConfig, sponsorSetting } from './sponsor-policy';
-import type { SponsorBudget } from './sponsor-budget';
+import type { SponsorBudget, SponsorBudgetRelease } from './sponsor-budget';
 import { buildFeeBump, buildOnboardingTx, isBadSequence, onboardingToken, verifyOnboardingToken } from './stellar-server';
 import { mainnetContributionLimiter, type RateLimiter } from './rate-limit';
 import { contributionNetwork, DEFAULT_NETWORK, type ContributionNetwork } from './network';
@@ -26,6 +26,7 @@ export type Deps = {
   env: Record<string, string | undefined>;
   network?: ContributionNetwork;
   reserveSponsorBudget: SponsorBudget;
+  releaseSponsorBudget: SponsorBudgetRelease;
   now(): Date;
   leases?: ChannelLeases;
   sharedLeases?: SharedChannelLeases;
@@ -80,8 +81,11 @@ function isPublicKey(value: unknown): value is string {
 
 function readFeeConfig(env: Deps['env'], network: ContributionNetwork) {
   const policy = readSponsorConfig(env, network);
-  // Defense in depth: the routes already require the mainnet allowlist, and the handlers never pay without it.
-  if (network === 'mainnet' && !policy.allowedAccounts?.size) throw new Error('contributions: mainnet needs its allowlist');
+  // Defense in depth: the routes already require a configured mainnet list (empty means public), and the
+  // handlers never pay without that configuration.
+  if (network === 'mainnet' && sponsorSetting(env, 'CONTRIB_ALLOWED_ACCOUNTS', network) === undefined) {
+    throw new Error('contributions: mainnet needs its allowlist configuration');
+  }
   return {
     sponsor: Keypair.fromSecret(sponsorSetting(env, 'CONTRIB_SPONSOR_SECRET', network) ?? ''),
     policy,
@@ -143,6 +147,24 @@ async function reconcile(deps: Deps, hash: string, account: string, sponsor: str
 async function reserveBudget(deps: Pick<Deps, 'reserveSponsorBudget'>, claim: Parameters<SponsorBudget>[0]) {
   try { return await deps.reserveSponsorBudget(claim); }
   catch { return { state: 'unavailable' } as const; }
+}
+
+async function releaseBudget(deps: Pick<Deps, 'releaseSponsorBudget'>, claim: Parameters<SponsorBudget>[0]) {
+  try { await deps.releaseSponsorBudget(claim); return true; }
+  catch { return false; }
+}
+
+async function rejectedBeforeLedger(deps: Pick<Deps, 'getTransaction'>, hash: string, error: unknown) {
+  const response = (error as { response?: { status?: number; data?: { extras?: {
+    result_codes?: { transaction?: string } } } } } | null)?.response;
+  const code = response?.data?.extras?.result_codes?.transaction;
+  // Only Core validation failures known to precede ledger inclusion can return a reservation.
+  if (response?.status !== 400 || !code || ![
+    'tx_bad_auth', 'tx_bad_auth_extra', 'tx_bad_seq', 'tx_no_source_account',
+    'tx_too_early', 'tx_too_late', 'tx_insufficient_fee', 'tx_insufficient_balance',
+  ].includes(code)) return false;
+  try { return (await deps.getTransaction(hash)) === null; }
+  catch { return false; }
 }
 
 export function createAccountHandlers(deps: Deps) {
@@ -246,6 +268,7 @@ export function createAccountHandlers(deps: Deps) {
       const hash = tx.hash().toString('hex');
       // Mainnet holds an uncertain lease until its deadline unless Horizon confirms the outcome.
       let keepLease = Boolean(shared);
+      let leaseTag = hash;
       try {
         const now = deps.now();
         if (BigInt(tx.timeBounds.maxTime) < BigInt(Math.floor(now.getTime() / 1000) + CLOCK_MARGIN_SECONDS)) {
@@ -254,9 +277,33 @@ export function createAccountHandlers(deps: Deps) {
         if (!hasParticipantSignature(tx, begin.sponsoredId)) return { ok: false, reason: 'missing-participant-signature' };
         const checked = checkOnboarding(begin.sponsoredId, config.policy, now);
         if (!checked.ok) return checked;
-        const budget = await reserveBudget(deps, {
-          sponsor, hash, txHash: hash, stroops: ONBOARDING_RESERVE_STROOPS + Number(tx.fee),
-        });
+        if (body.wallet === true) {
+          // A concurrent completion may have submitted already. Only the holder can release its lease.
+          const claiming = 'wallet:' + hash;
+          const local = leases.get(tx.source);
+          keepLease = true;
+          if (shared) {
+            let claimed;
+            try { claimed = await shared.bind(tx.source, hash, claiming, Math.floor(now.getTime() / 1000)); }
+            catch { return { ok: false, reason: 'channel-unavailable' }; }
+            if (!claimed) return (await reconcile(deps, hash, begin.sponsoredId, sponsor)).result;
+          } else if (local?.hash === hash) {
+            local.hash = claiming;
+          } else if (local?.hash === claiming) {
+            return (await reconcile(deps, hash, begin.sponsoredId, sponsor)).result;
+          }
+          leaseTag = claiming;
+          keepLease = false;
+          // The account may have been created while the wallet was approving the transaction.
+          let existing;
+          try { existing = await deps.findAccount(begin.sponsoredId); }
+          catch { return { ok: false, reason: 'horizon-error' }; }
+          if (existing) return existing.sponsor === sponsor
+            ? { ok: true, hash: null, ledger: null, reconciled: true }
+            : { ok: false, reason: 'account-exists' };
+        }
+        const claim = { sponsor, hash, txHash: hash, stroops: ONBOARDING_RESERVE_STROOPS + Number(tx.fee) };
+        const budget = await reserveBudget(deps, claim);
         if (budget.state === 'exhausted') return { ok: false, reason: 'budget-exhausted' };
         if (budget.state === 'unavailable') return { ok: false, reason: 'budget-unavailable' };
         if (budget.state === 'duplicate') {
@@ -266,12 +313,12 @@ export function createAccountHandlers(deps: Deps) {
         }
         const signingTime = deps.now();
         if (BigInt(tx.timeBounds.maxTime) < BigInt(Math.floor(signingTime.getTime() / 1000) + CLOCK_MARGIN_SECONDS)) {
-          return { ok: false, reason: 'expired' };
+          return await releaseBudget(deps, claim) ? { ok: false, reason: 'expired' } : { ok: false, reason: 'budget-unavailable' };
         }
         const currentAuthority = checkOnboarding(begin.sponsoredId, config.policy, signingTime);
-        if (!currentAuthority.ok) return currentAuthority;
+        if (!currentAuthority.ok) return await releaseBudget(deps, claim) ? currentAuthority : { ok: false, reason: 'budget-unavailable' };
         try { tx.sign(channel, config.sponsor); }
-        catch { return { ok: false, reason: 'horizon-error' }; }
+        catch { return await releaseBudget(deps, claim) ? { ok: false, reason: 'horizon-error' } : { ok: false, reason: 'budget-unavailable' }; }
         try {
           const submitted = await deps.submit(tx);
           keepLease = false;
@@ -279,22 +326,28 @@ export function createAccountHandlers(deps: Deps) {
         } catch (error) {
           // Changing the channel changes the signed hash; only the participant can sign a retry.
           // A definite rejection leaves no transaction in flight, so the channel is free again.
-          if (isBadSequence(error) || !isSubmissionTimeout(error)) { keepLease = false; return submissionFailure(error); }
+          if (isBadSequence(error) || !isSubmissionTimeout(error)) {
+            keepLease = false;
+            if (await rejectedBeforeLedger(deps, hash, error) && !await releaseBudget(deps, claim)) {
+              return { ok: false, reason: 'budget-unavailable' };
+            }
+            return submissionFailure(error);
+          }
           const reconciled = await reconcile(deps, hash, begin.sponsoredId, sponsor);
           keepLease = reconciled.keepLease;
           return reconciled.result;
         }
       } finally {
         if (!keepLease) {
-          if (shared) await shared.release(tx.source, hash).catch(() => {});
-          else if (leases.get(tx.source)?.hash === hash) leases.delete(tx.source);
+          if (shared) await shared.release(tx.source, leaseTag).catch(() => {});
+          else if (leases.get(tx.source)?.hash === leaseTag) leases.delete(tx.source);
         }
       }
     },
   };
 }
 
-export type FeeBumpDeps = Pick<Deps, 'env' | 'now' | 'reserveSponsorBudget' | 'getTransaction' | 'submit' | 'networkFee' | 'network'>;
+export type FeeBumpDeps = Pick<Deps, 'env' | 'now' | 'loadAccount' | 'reserveSponsorBudget' | 'releaseSponsorBudget' | 'getTransaction' | 'submit' | 'networkFee' | 'network'>;
 
 // Under surge pricing the sponsor raises its outer bid to what the network recently charged, never above
 // the cap: the fee bump pays per operation for the inner one plus itself, so the rate is at most half of it.
@@ -331,6 +384,16 @@ export function createFeeBumpHandler(deps: FeeBumpDeps) {
     const checked = checkParticipantTx(tx, body.participant, config.policy, deps.now());
     if (!checked.ok) return checked;
     if (!hasParticipantSignature(tx, body.participant)) return { ok: false, reason: 'missing-participant-signature' };
+    if (network === 'mainnet' && !config.policy.allowedAccounts) {
+      if (tx.timeBounds?.minTime !== '0' || tx.ledgerBounds || tx.minAccountSequence ||
+        tx.minAccountSequenceAge || tx.minAccountSequenceLedgerGap || tx.extraSigners?.length ||
+        tx.signatures.length !== 1) return { ok: false, reason: 'invalid-xdr' };
+      let current;
+      try { current = await deps.loadAccount(body.participant); }
+      catch (error) { return { ok: false, reason: (error as { response?: { status?: number } })?.response?.status === 404
+        ? 'wallet-account-missing' : 'horizon-error' }; }
+      if (BigInt(tx.sequence) !== BigInt(current.sequenceNumber()) + BigInt(1)) return { ok: false, reason: 'retry' };
+    }
     if (chosenBaseFee !== undefined && (!/^\d+$/.test(chosenBaseFee) || BigInt(chosenBaseFee) < BigInt(checked.baseFee) ||
       BigInt(2) * BigInt(chosenBaseFee) > BigInt(config.policy.maxFeeStroops))) {
       return { ok: false, reason: 'fee-over-limit' };
@@ -344,10 +407,13 @@ export function createFeeBumpHandler(deps: FeeBumpDeps) {
     if (BigInt(outer.fee) !== BigInt(2) * BigInt(baseFee) || BigInt(outer.fee) > BigInt(config.policy.maxFeeStroops)) {
       return { ok: false, reason: 'fee-over-limit' };
     }
-    const budget = await reserveBudget(deps, {
+    const claim = {
       sponsor: config.sponsor.publicKey(), hash: tx.hash().toString('hex'),
       txHash: outer.hash().toString('hex'), stroops: Number(outer.fee),
-    });
+      ...(network === 'mainnet' && !config.policy.allowedAccounts &&
+        { slot: `seq:${body.participant}:${tx.sequence}` }),
+    };
+    const budget = await reserveBudget(deps, claim);
     if (budget.state === 'exhausted') return { ok: false, reason: 'budget-exhausted' };
     if (budget.state === 'unavailable') return { ok: false, reason: 'budget-unavailable' };
     if (budget.state === 'duplicate') {
@@ -359,12 +425,18 @@ export function createFeeBumpHandler(deps: FeeBumpDeps) {
       } catch { return { ok: false, reason: 'horizon-error' }; }
     }
     const currentAuthority = checkParticipantTx(tx, body.participant, config.policy, deps.now());
-    if (!currentAuthority.ok) return currentAuthority;
+    if (!currentAuthority.ok) return await releaseBudget(deps, claim) ? currentAuthority : { ok: false, reason: 'budget-unavailable' };
+    try { outer.sign(config.sponsor); }
+    catch { return await releaseBudget(deps, claim) ? { ok: false, reason: 'horizon-error' } : { ok: false, reason: 'budget-unavailable' }; }
     try {
-      outer.sign(config.sponsor);
       const { hash, ledger } = await deps.submit(outer);
       return { ok: true, hash, ledger };
-    } catch (error) { return submissionFailure(error); }
+    } catch (error) {
+      if (await rejectedBeforeLedger(deps, claim.txHash, error) && !await releaseBudget(deps, claim)) {
+        return { ok: false, reason: 'budget-unavailable' };
+      }
+      return submissionFailure(error);
+    }
   };
 }
 

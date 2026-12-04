@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { FeeBumpTransaction, Keypair, Transaction } from '@stellar/stellar-sdk/base';
 import { hasParticipantSignature } from './handlers';
-import { assignmentMessage } from './contribution-assignment';
+import { assignmentAuthorization, verifyAssignment } from './contribution-assignment';
 import { isEncounterFingerprint } from './encounters';
 import { photoUri } from './contribution-photos';
 import { buildIndexEntry, parseContribution } from './kernel/contributions.js';
@@ -13,6 +13,7 @@ import { contributionNetwork, DEFAULT_NETWORK, type ContributionNetwork } from '
 import { mainnetReceiptSupported } from './network-request';
 import { yerkoSlidesReference } from './yerko-event';
 import { focusAttendance, focusAttendanceSlot, focusPhase, focusRoot } from './focus-event';
+import type { walletAccountAuthority } from './wallet-account';
 
 type Parsed = ReturnType<typeof parseContribution>;
 type LedgerReceipt = { successful: boolean; ledger: number; envelopeXdr: string; closedAt: string };
@@ -31,6 +32,7 @@ type AnchorPorts = {
   photoExists?(actor: string, digest: string): Promise<boolean>;
   // Throws when the allowlist is malformed; absent means every account is open.
   accountAllowed?(actor: string): boolean;
+  walletAuthority?(account: string): ReturnType<typeof walletAccountAuthority>;
   organizer?: string;
   cutoff?: string;
   surveyClosesAt?: string;
@@ -53,7 +55,8 @@ async function readConfirmed(registry: Registry, digest: string) {
   return record?.index ? parseContribution(record.intent.bytes) : null;
 }
 
-async function isLinkedReceipt(receipt: Parsed, registry: Registry, assignment: unknown, network: ContributionNetwork, attendance: boolean) {
+async function checkLinkedReceipt(receipt: Parsed, ports: AnchorPorts, assignment: unknown, network: ContributionNetwork, attendance: boolean) {
+  const { registry } = ports;
   const root = await readConfirmed(registry, receipt.chain);
   if (!root || root.kind !== 'REQUEST' || (network === 'mainnet' && isEncounterFingerprint(root))) return false;
 
@@ -67,11 +70,20 @@ async function isLinkedReceipt(receipt: Parsed, registry: Registry, assignment: 
   const prior = receipt.prev === receipt.chain ? root : await readConfirmed(registry, receipt.prev);
   if (!prior || (prior.kind !== 'REQUEST' && prior.chain !== receipt.chain)) return false;
   if (receipt.kind === 'CONTRIBUTE') {
+    if (receipt.actor === root.actor) return false;
     if (prior.kind === 'CONTRIBUTE') return prior.actor === receipt.actor;
-    return prior.kind === 'REQUEST' && receipt.prev === receipt.chain &&
-      typeof assignment === 'string' && /^[a-f0-9]{128}$/.test(assignment) &&
-      Keypair.fromPublicKey(root.actor).verify(Buffer.from(assignmentMessage(receipt.chain, receipt.actor, network)),
-        Buffer.from(assignment, 'hex'));
+    if (prior.kind !== 'REQUEST' || receipt.prev !== receipt.chain) return false;
+    // Mainnet first deliveries require either a directed invitation or an explicitly open link.
+    // Revisions and acceptance remain restricted to the recorded participants.
+    if (network === 'mainnet' && (typeof assignment !== 'string' || !assignment)) return 'invitation-required';
+    if (assignment !== undefined && assignment !== null && assignment !== '' &&
+      !verifyAssignment(root.actor, receipt.chain, receipt.actor, assignment, network)) return false;
+    if (assignmentAuthorization(assignment)?.scheme === 'sep53') {
+      const authority = await ports.walletAuthority?.(root.actor).catch(() => undefined);
+      if (!authority || authority === 'missing') return 'account-unavailable';
+      if (authority === 'multisig') return 'wallet-multisig';
+    }
+    return true;
   }
   if (receipt.actor !== root.actor || prior.kind !== 'CONTRIBUTE') return false;
   const subject = await readConfirmed(registry, receipt.subject);
@@ -200,8 +212,10 @@ export function createReceiptAnchor(ports: AnchorPorts, network = DEFAULT_NETWOR
       if (tx.operations.length !== 1 || op.type !== 'bumpSequence' || (op.source && op.source !== receipt.actor)) {
         return fail('wrong-operation');
       }
-      if (['CONTRIBUTE', 'ACCEPT', 'ATTEST'].includes(receipt.kind) &&
-        !await isLinkedReceipt(receipt, ports.registry, body.assignment, network, attendance)) return fail('invalid-chain-link');
+      if (['CONTRIBUTE', 'ACCEPT', 'ATTEST'].includes(receipt.kind)) {
+        const linked = await checkLinkedReceipt(receipt, ports, body.assignment, network, attendance);
+        if (linked !== true) return fail(linked || 'invalid-chain-link');
+      }
 
       const baseFee = ports.outerFee ? await ports.outerFee(tx.fee) : tx.fee;
       const outer = buildFeeBump(tx, ports.sponsor(), baseFee);
@@ -211,6 +225,8 @@ export function createReceiptAnchor(ports: AnchorPorts, network = DEFAULT_NETWOR
           : receipt.kind === 'ATTEST' || (network === 'mainnet' && isEncounterFingerprint(receipt)) ? null
           : receipt.kind === 'REQUEST' ? digest : eventSlot ?? receipt.chain,
         prev: receipt.prev, rehearsal, photo,
+        ...(receipt.kind === 'CONTRIBUTE' && receipt.prev === receipt.chain &&
+          typeof body.assignment === 'string' && assignmentAuthorization(body.assignment)?.scheme === 'sep53' && { assignment: body.assignment }),
       };
       let result = await ports.registry.reserve(intent);
       if (result === 'conflict' && intent.chain) {

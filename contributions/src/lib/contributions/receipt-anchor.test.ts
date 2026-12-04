@@ -19,7 +19,7 @@ registerHooks({ resolve(specifier: string, context: Context, next: Resolve) {
 } });
 const { createReceiptAnchor }: typeof import('./receipt-anchor') =
   await import(new URL('./receipt-anchor.ts', import.meta.url).href);
-const { assignmentMessage }: typeof import('./contribution-assignment') =
+const { assignmentMessage, openAssignmentMessage }: typeof import('./contribution-assignment') =
   await import(new URL('./contribution-assignment.ts', import.meta.url).href);
 const { yerkoSlidesReference }: typeof import('./yerko-event') =
   await import(new URL('./yerko-event.ts', import.meta.url).href);
@@ -30,22 +30,24 @@ const other = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 13));
 const start = Date.parse('2026-11-17T03:00:00.000Z');
 
 function signedReceipt(fields: Record<string, unknown> = {}, signer = requester, memo?: string, source = signer,
-  expiry = start / 1000 + 60) {
+  expiry = start / 1000 + 60, network: 'testnet' | 'mainnet' = 'testnet') {
+  const passphrase = network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
   const bytes = canonicalBytes({
     kind: 'REQUEST', role: 'requester', actor: source.publicKey(), statement: 'Request review', comment: null,
     chain: null, prev: null, subject: null, evidence: null, createdAt: new Date(start).toISOString(), ...fields,
   });
   const digest = createHash('sha256').update(bytes).digest('hex');
   const tx = new TransactionBuilder(new Account(source.publicKey(), '100'), {
-    fee: '150', networkPassphrase: Networks.TESTNET, timebounds: { minTime: 0, maxTime: expiry },
+    fee: '150', networkPassphrase: passphrase, timebounds: { minTime: 0, maxTime: expiry },
   }).addMemo(Memo.hash(memo ?? digest)).addOperation(Operation.bumpSequence({ bumpTo: '105' })).build();
   tx.sign(signer);
   const assignment = fields.kind === 'CONTRIBUTE' && typeof fields.chain === 'string'
-    ? requester.sign(Buffer.from(assignmentMessage(fields.chain, source.publicKey()))).toString('hex') : undefined;
+    ? requester.sign(Buffer.from(assignmentMessage(fields.chain, source.publicKey(), network))).toString('hex') : undefined;
   return { bytes, xdr: tx.toXDR(), digest, assignment };
 }
 
-function fixture() {
+function fixture(network: 'testnet' | 'mainnet' = 'testnet') {
+  const passphrase = network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
   const records = new Map<string, RegisteredReceipt>();
   const heads = new Map<string, string>();
   const locks = new Map<string, string>();
@@ -82,8 +84,8 @@ function fixture() {
   const ports: Parameters<typeof createReceiptAnchor>[0] = {
     registry, now: () => new Date(now), sponsor: () => sponsor,
     async send(xdr, _actor, baseFee) {
-      const inner = new Transaction(xdr, Networks.TESTNET);
-      const outer = TransactionBuilder.buildFeeBumpTransaction(sponsor, baseFee, inner, Networks.TESTNET);
+      const inner = new Transaction(xdr, passphrase);
+      const outer = TransactionBuilder.buildFeeBumpTransaction(sponsor, baseFee, inner, passphrase);
       outer.sign(sponsor);
       const hash = outer.hash().toString('hex');
       submitted.push(hash);
@@ -96,7 +98,7 @@ function fixture() {
     async getReport() { return null; },
   };
   return {
-    ports, records, submitted, observations, run: createReceiptAnchor(ports),
+    ports, records, submitted, observations, run: createReceiptAnchor(ports, network),
     advance(time: number, ledger: number) { now = time; indexedTime = ledger; },
   };
 }
@@ -299,17 +301,113 @@ test('a definitive pre-submission refusal releases its chain slot immediately', 
   assert.equal(f.records.size, 0);
 });
 
-test('a public request only accepts its first contribution with a matching requester assignment', async () => {
+test('Mainnet restricts the first delivery to the invited account and acceptance to the requester', async () => {
+  const f = fixture('mainnet');
+  const sign = (fields: Record<string, unknown>, signer = requester) =>
+    signedReceipt(fields, signer, undefined, signer, start / 1000 + 60, 'mainnet');
+  const root = sign({});
+  assert.ok((await f.run(root)).ok);
+  const fields = { kind: 'CONTRIBUTE', role: 'contributor', chain: root.digest, prev: root.digest };
+  const delivery = sign(fields, contributor);
+  const uninvited = sign(fields, other);
+  assert.deepEqual(await f.run(sign(fields, requester)), { ok: false, reason: 'invalid-chain-link' });
+  assert.deepEqual(await f.run({ ...uninvited, assignment: undefined }), { ok: false, reason: 'invitation-required' });
+  assert.deepEqual(await f.run({ ...uninvited, assignment: delivery.assignment }), { ok: false, reason: 'invalid-chain-link' });
+  assert.equal(f.submitted.length, 1);
+  assert.ok((await f.run(delivery)).ok);
+  const acceptance = { kind: 'ACCEPT', role: 'requester', chain: root.digest, prev: delivery.digest, subject: delivery.digest };
+  assert.deepEqual(await f.run(sign(acceptance, other)), { ok: false, reason: 'invalid-chain-link' });
+  assert.ok((await f.run(sign(acceptance))).ok);
+  assert.equal(f.submitted.length, 3);
+});
+
+test('an open testnet request takes a first contribution without a proof, then the requester accepts it', async () => {
+  const f = fixture();
+  const root = signedReceipt();
+  assert.ok((await f.run(root)).ok);
+  const delivery = signedReceipt({ kind: 'CONTRIBUTE', role: 'contributor', chain: root.digest, prev: root.digest },
+    contributor, undefined, contributor);
+  assert.ok((await f.run({ ...delivery, assignment: undefined })).ok);
+  assert.equal(f.records.get(delivery.digest)?.intent.assignment, undefined);
+  const acceptance = signedReceipt({ kind: 'ACCEPT', role: 'requester', chain: root.digest,
+    prev: delivery.digest, subject: delivery.digest }, requester);
+  assert.ok((await f.run(acceptance)).ok);
+  assert.equal(f.records.get(acceptance.digest)?.intent.chain, root.digest);
+  assert.equal(f.submitted.length, 3);
+});
+
+test('a requester-signed open mainnet invitation allows the first offer but never closes the request', async () => {
+  const network = 'mainnet';
+  const f = fixture(network);
+  const root = signedReceipt({}, requester, undefined, requester, undefined, network);
+  assert.ok((await f.run(root)).ok);
+  const fields = { kind: 'CONTRIBUTE', role: 'contributor', chain: root.digest, prev: root.digest };
+  const offer = signedReceipt(fields, other, undefined, other, undefined, network);
+  const directed = signedReceipt(fields, contributor, undefined, contributor, undefined, network).assignment;
+  const open = (chain: string, ledger: 'mainnet' | 'testnet', actor = requester) => 'open:' +
+    actor.sign(Buffer.from(openAssignmentMessage(chain, ledger))).toString('hex');
+  for (const assignment of [directed, 'open:' + directed, open('a'.repeat(64), network), open(root.digest, 'testnet'),
+    open(root.digest, network, other), open(root.digest, network).slice(5)]) {
+    assert.deepEqual(await f.run({ ...offer, assignment }), { ok: false, reason: 'invalid-chain-link' });
+  }
+  assert.deepEqual(await f.run({ ...offer, assignment: undefined }), { ok: false, reason: 'invitation-required' });
+  const sep53 = 'open:sep53:' + requester
+    .signMessage(new TextDecoder().decode(openAssignmentMessage(root.digest, network))).toString('base64');
+  f.ports.walletAuthority = async () => 'multisig';
+  assert.deepEqual(await f.run({ ...offer, assignment: sep53 }), { ok: false, reason: 'wallet-multisig' });
+  f.ports.walletAuthority = async () => 'allowed';
+  assert.equal(f.submitted.length, 1);
+  assert.ok((await f.run({ ...offer, assignment: sep53 })).ok);
+  assert.equal(f.records.get(offer.digest)?.intent.assignment, sep53);
+  const closing = { kind: 'ACCEPT', role: 'requester', chain: root.digest, prev: offer.digest, subject: offer.digest };
+  const stranger = signedReceipt(closing, contributor, undefined, contributor, undefined, network);
+  assert.deepEqual(await f.run({ ...stranger, assignment: open(root.digest, network) }), { ok: false, reason: 'invalid-chain-link' });
+  assert.ok((await f.run(signedReceipt(closing, requester, undefined, requester, undefined, network))).ok);
+  assert.equal(f.submitted.length, 3);
+});
+
+test('an open request rejects a non-empty invalid assignment and a mismatched one', async () => {
   const f = fixture();
   const root = signedReceipt();
   assert.ok((await f.run(root)).ok);
   const fields = { kind: 'CONTRIBUTE', role: 'contributor', chain: root.digest, prev: root.digest };
   const allowed = signedReceipt(fields, contributor);
   const wrong = signedReceipt(fields, other);
-  assert.deepEqual(await f.run({ ...allowed, assignment: undefined }), { ok: false, reason: 'invalid-chain-link' });
+  assert.deepEqual(await f.run({ ...allowed, assignment: 'not-a-signature' }), { ok: false, reason: 'invalid-chain-link' });
   assert.deepEqual(await f.run({ ...wrong, assignment: allowed.assignment }), { ok: false, reason: 'invalid-chain-link' });
-  assert.ok((await f.run(allowed)).ok);
+  assert.ok((await f.run({ ...allowed, assignment: '' })).ok);
   assert.equal(f.submitted.length, 2);
+});
+
+test('the receipt stores a verified SEP-53 authorization only for the first delivery', async () => {
+  const f = fixture();
+  const authorityChecks: string[] = [];
+  f.ports.walletAuthority = async account => { authorityChecks.push(account); return 'allowed'; };
+  const root = signedReceipt();
+  assert.ok((await f.run(root)).ok);
+  const fields = { kind: 'CONTRIBUTE', role: 'contributor', chain: root.digest, prev: root.digest };
+  const delivery = signedReceipt(fields, contributor);
+  const proof = (network: 'testnet' | 'mainnet') => 'sep53:' + requester
+    .signMessage(new TextDecoder().decode(assignmentMessage(root.digest, contributor.publicKey(), network))).toString('base64');
+  for (const assignment of ['sep53:' + delivery.assignment, proof('mainnet'), proof('testnet').slice(6)]) {
+    assert.deepEqual(await f.run({ ...delivery, assignment }), { ok: false, reason: 'invalid-chain-link' });
+  }
+  assert.equal(f.submitted.length, 1);
+  assert.deepEqual(authorityChecks, []);
+  const eligible = f.ports.walletAuthority;
+  f.ports.walletAuthority = async () => 'multisig';
+  assert.deepEqual(await f.run({ ...delivery, assignment: proof('testnet') }), { ok: false, reason: 'wallet-multisig' });
+  f.ports.walletAuthority = async () => { throw new Error('Horizon is down'); };
+  assert.deepEqual(await f.run({ ...delivery, assignment: proof('testnet') }), { ok: false, reason: 'account-unavailable' });
+  assert.equal(f.submitted.length, 1);
+  assert.equal(f.records.has(delivery.digest), false);
+  f.ports.walletAuthority = eligible;
+  assert.ok((await f.run({ ...delivery, assignment: proof('testnet') })).ok);
+  assert.equal(f.records.get(delivery.digest)?.intent.assignment, proof('testnet'));
+  const revision = signedReceipt({ ...fields, prev: delivery.digest }, contributor);
+  assert.ok((await f.run({ ...revision, assignment: proof('testnet') })).ok);
+  assert.equal(f.records.get(revision.digest)?.intent.assignment, undefined);
+  assert.deepEqual(authorityChecks, [requester.publicKey()]);
 });
 
 test('an anchored survey requires the stored commitment and actor and publishes only the fixed receipt', async () => {

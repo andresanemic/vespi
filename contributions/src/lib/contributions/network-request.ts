@@ -32,8 +32,9 @@ export function readContributionNetwork(request: Request, body?: Record<string, 
   if (network === 'testnet') return { ok: true, network, env, allowlist: null } as const;
 
   try {
+    // Mainnet needs the setting present; an explicitly empty value opens it, a malformed one throws below.
+    if (sponsorSetting(env, 'CONTRIB_ALLOWED_ACCOUNTS', network) === undefined) throw new Error('missing allowlist');
     const { allowedAccounts } = readSponsorConfig(env, network);
-    if (!allowedAccounts?.size) throw new Error('missing allowlist');
     Keypair.fromSecret(sponsorSetting(env, 'CONTRIB_SPONSOR_SECRET', network) ?? '');
     const channels = sponsorSetting(env, 'CONTRIB_CHANNEL_SECRETS', network) ?? '';
     for (const channel of channels.split(',')) Keypair.fromSecret(channel.trim());
@@ -41,7 +42,7 @@ export function readContributionNetwork(request: Request, body?: Record<string, 
     const { url, token } = contributionsRedisCredentials(env, network);
     if (!url || new URL(url).protocol !== 'https:' || !token?.trim()) throw new Error('invalid Redis credentials');
     contributionsTokenKey(env, network);
-    return { ok: true, network, env, allowlist: allowedAccounts } as const;
+    return { ok: true, network, env, allowlist: allowedAccounts ?? null } as const;
   } catch {
     return { ok: false, response: contributionFailure('mainnet-unavailable', 503) } as const;
   }

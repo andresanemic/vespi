@@ -1,0 +1,550 @@
+/* Vespi Contributions · app shell (Week 4). Same tokens, fonts and garden art as the rest of /app:
+   nothing here introduces a colour, family or token of its own. */
+.v-app {
+  --app-garden: url('/wallpapers/night.webp');
+  min-height: 100svh;
+  background: var(--bg);
+  color: var(--ink);
+}
+html[data-theme="light"] .v-app, html[data-theme="light"] .v-ingreso { --app-garden: url('/wallpapers/day-garden.webp'); }
+.v-app :is(a, button, summary) { touch-action: manipulation; }
+
+/* Header: brand left, quiet controls right. Glass only in navigation. */
+.v-top {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  padding: max(4px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left));
+  border-block-end: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(14px);
+}
+.v-brand { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.v-brand:hover { text-decoration: none; }
+.v-top-controles { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.v-top-controles :is(.v-control, .theme-switch) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line-hover);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 600 .8rem/1 var(--body);
+}
+.v-top-controles .theme-switch span { display: none; }
+.v-top-controles .mobile-ledger { padding: 0 10px; min-height: 44px; display: inline-flex; align-items: center; border: 1px solid var(--line-hover); border-radius: 9px; background: var(--bg); font-size: .78rem; }
+.v-control:hover, .v-top-controles .theme-switch:hover { background: var(--raised); }
+
+/* Sections: sidebar on desktop, tab bar on mobile. Inicio is always one tap away. */
+.v-lateral { display: none; }
+.v-lateral nav, .v-tabs { display: grid; gap: 4px; }
+.v-lateral a, .v-tabs a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+.v-lateral a:hover, .v-tabs a:hover { text-decoration: none; color: var(--ink); }
+.v-lateral nav a[aria-current="page"], .v-tabs a[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--action) 48%, var(--line));
+  background: color-mix(in srgb, var(--action) 14%, var(--panel));
+  color: var(--ink);
+}
+.v-lateral nav a[aria-current="page"] svg, .v-tabs a[aria-current="page"] svg { color: color-mix(in srgb, var(--action) 70%, var(--ink)); }
+.v-lateral svg, .v-tabs svg { flex-shrink: 0; }
+.v-acerca { color: var(--muted); font-size: .82rem; }
+
+.v-main {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+  width: min(100%, 64rem);
+  min-width: 0;
+  margin-inline: auto;
+  padding: 32px clamp(16px, 3.2vw, 48px) 48px;
+}
+.v-volver {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  min-height: 44px;
+  color: var(--system);
+  font-weight: 600;
+}
+@media (min-width: 901px) {
+  .v-app { display: grid; grid-template: auto 1fr / 15rem minmax(0, 1fr); }
+  .v-top { grid-column: 1 / -1; }
+  .v-lateral {
+    position: sticky;
+    inset-block-start: 64px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-self: start;
+    height: calc(100dvh - 64px);
+    padding: 16px;
+    border-inline-end: 1px solid var(--line);
+    background: linear-gradient(var(--panel) 58%, color-mix(in srgb, var(--panel) 88%, transparent)),
+      var(--app-garden) 60% center / cover var(--panel);
+  }
+  .v-acerca { padding: 8px 12px; }
+  .v-tabs { display: none; }
+}
+@media (max-width: 900px) {
+  .v-main { gap: 16px; padding-block: 16px calc(96px + env(safe-area-inset-bottom)); }
+  .v-tabs {
+    position: fixed;
+    z-index: 5;
+    inset: auto 0 0;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    padding: 6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border-block-start: 1px solid var(--line-hover);
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    backdrop-filter: blur(16px);
+  }
+  .v-tabs a { flex-direction: column; justify-content: center; gap: 2px; min-height: 56px; padding: 4px 2px; font-size: .75rem; text-align: center; }
+  html:has(.v-app) { scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
+
+/* The app content inside the shell: sections are open pages, flows sit on one sheet of paper. */
+.mobile-contributions.v-en-shell { min-height: 0; padding: 0; background: none; }
+.v-en-shell .mobile-sheet {
+  width: 100%;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+.v-en-shell .v-hoja-seccion { border: 0; background: none; border-radius: 0; }
+.v-en-shell .v-hoja-seccion > .mobile-content { padding: 0; gap: 24px; justify-items: stretch; animation: none; }
+.v-en-shell .v-hoja-seccion > .mobile-content > h1 {
+  font: 750 clamp(2.3rem, 4.2vw, 3.5rem)/1.05 var(--display);
+  letter-spacing: -.045em;
+  margin-block-end: -16px;
+}
+.v-subtitulo { color: var(--muted); max-width: none !important; }
+.v-en-shell .v-hoja:not(.v-hoja-seccion) {
+  width: min(100%, 42rem);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent), 0 24px 60px -32px color-mix(in srgb, var(--bg) 40%, #000);
+}
+.v-en-shell .v-hoja:not(.v-hoja-seccion) > .mobile-content h1 { font-size: clamp(2rem, 5vw, 2.75rem); }
+.v-en-shell .mobile-content p { max-width: 60ch; }
+@media (max-width: 900px) {
+  .v-en-shell .v-hoja-seccion > .mobile-content { gap: 16px; }
+  .v-en-shell .v-hoja-seccion > .mobile-content > h1 { font-size: clamp(1.9rem, 8vw, 2.4rem); text-wrap: balance; margin-block-end: -8px; }
+  .v-en-shell .v-hoja:not(.v-hoja-seccion) { border-radius: 16px 16px 12px 12px; }
+}
+
+/* The garden welcomes; the pending records, rather than the cover, lead the work. */
+.v-portada {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: end;
+  gap: 16px;
+  min-height: clamp(120px, 16vw, 172px);
+  padding: clamp(20px, 3vw, 32px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--app-garden) 62% 40% / cover var(--panel);
+  color: #F5E2C4;
+}
+.v-portada::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, rgba(13, 12, 10, .86), rgba(13, 12, 10, .35) 55%, rgba(13, 12, 10, .08));
+}
+.v-portada .v-saludo { margin: 0; font: 600 1rem/1.5 var(--body); color: #F5E2C4; }
+.v-portada p { max-width: 46ch; margin-block-start: 8px; color: #E9D9BF; }
+.v-portada .v-accion { justify-self: start; width: auto; min-width: 14rem; padding-inline: 24px; }
+@media (min-width: 901px) {
+  .v-portada { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+}
+
+.v-nuevo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-block: 8px; }
+.v-nuevo :is(.mobile-action, .mobile-secondary) { width: 100%; min-height: 52px; padding: 12px; text-align: center; text-wrap: balance; }
+@media (max-width: 359px) { .v-nuevo { grid-template-columns: minmax(0, 1fr); } }
+
+.v-bloque { display: grid; gap: 12px; min-width: 0; }
+.v-bloque h2, .v-ficha h2 { display: flex; align-items: center; gap: 10px; font: 700 1.35rem/1.2 var(--display); letter-spacing: -.02em; }
+.v-bloque-cabecera { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.v-mas { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; color: var(--system); font-weight: 600; }
+.v-cuenta {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--ink);
+  font: 600 .8rem/1 var(--mono);
+}
+.v-nota { color: var(--muted); }
+.v-vacio { margin: 0; padding: 16px 18px; border: 1px dashed var(--line-hover); border-radius: 12px; color: var(--muted); max-width: none !important; }
+.v-estado { display: grid; gap: 8px; justify-items: start; }
+.v-estado .mobile-secondary { width: auto; }
+
+/* Rows stay readable while fresh activity settles into the shared app frame. */
+.v-filas { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.v-fila { display: grid; gap: 0; border: 0; border-block-end: 1px solid var(--line-hover); background: transparent; }
+
+.v-fila-enlace {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 12px 14px 12px 16px;
+  border-radius: 12px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.v-fila-enlace:hover { text-decoration: none; background: var(--raised); }
+.v-fila-enlace:hover strong { text-decoration: underline; text-underline-offset: .2em; }
+.v-fila-texto { display: grid; gap: 2px; min-width: 0; }
+.v-fila-texto strong { font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+.v-fila-texto small { color: var(--muted); font-size: .88rem; }
+.v-chevron { color: var(--system); }
+.v-pill {
+  padding: 4px 10px;
+  border: 1px solid var(--line-hover);
+  border-radius: 999px;
+  color: var(--muted);
+  font: 600 .75rem/1.2 var(--body);
+  white-space: nowrap;
+}
+.v-pill[data-turno="me-toca"] { border-color: var(--action); background: color-mix(in srgb, var(--action) 16%, var(--panel)); color: var(--ink); }
+.v-pill[data-turno="completo"] { border-color: color-mix(in srgb, var(--green) 55%, var(--line)); color: var(--green); }
+.v-compartir { padding: 0 16px 12px; }
+.v-compartir > summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--system); font-weight: 600; cursor: pointer; }
+.v-compartir .share-actions { margin-top: 4px; }
+@media (max-width: 560px) {
+  .v-fila-enlace { grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; padding-inline: 14px 10px; }
+  .v-fila-enlace .v-pill { grid-column: 2; grid-row: 2; justify-self: start; margin-block-start: 2px; }
+  .v-fila-enlace .v-chevron { grid-column: 3; grid-row: 1 / span 2; }
+
+}
+
+/* Inbox filters: counters that filter, one URL each. */
+.v-filtros { display: flex; flex-wrap: nowrap; gap: 8px; min-width: 0; }
+.v-filtros .v-corto { display: none; }
+@media (max-width: 479px) {
+  .v-filtros { gap: 6px; }
+  .v-filtros a { flex: 1 1 auto; justify-content: center; gap: 6px; padding-inline: 12px 8px; white-space: nowrap; }
+  .v-filtros .v-largo { display: none; }
+  .v-filtros .v-corto { display: inline; }
+}
+.v-filtros a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--line-hover);
+  border-radius: 999px;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+.v-filtros a:hover { text-decoration: none; color: var(--ink); background: var(--raised); }
+.v-filtros a[aria-current="page"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.v-filtros a[aria-current="page"] .v-cuenta { background: color-mix(in srgb, var(--bg) 20%, var(--ink)); color: var(--bg); }
+/* Profile */
+.v-ficha { display: grid; gap: 16px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.v-ficha dl { display: grid; gap: 14px; margin: 0; }
+.v-ficha dt { color: var(--muted); font-size: .82rem; }
+.v-ficha dd { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 2px 0 0; }
+.v-ficha-nombre { font: 700 1.6rem/1.15 var(--display); letter-spacing: -.02em; }
+.v-ficha code { font: .9rem/1.4 var(--mono); }
+.v-ficha .mobile-secondary { justify-self: start; width: auto; padding-inline: 18px; }
+.v-ficha .v-copiar { display: inline-flex; align-items: center; gap: 6px; width: auto; min-height: 44px; padding-inline: 12px; white-space: nowrap; font-size: .85rem; }
+.v-salida { justify-items: start; }
+.v-salida .mobile-text-action { width: auto; }
+@media (min-width: 901px) { .v-solo-movil { display: none; } }
+
+/* The three signatures. When the third one lands, the line between the names draws in amber. */
+.v-pasos { position: relative; width: 100%; margin: 4px 0 8px; padding-block-start: 22px; }
+.v-pasos ol { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.v-pasos ol::before {
+  content: "";
+  position: absolute;
+  inset: 15px 16.66% auto;
+  height: 2px;
+  background: linear-gradient(90deg, var(--ink) var(--avance, 0%), var(--line-hover) var(--avance, 0%));
+}
+.v-pasos[data-paso="2"] { --avance: 0%; }
+.v-pasos[data-paso="3"] { --avance: 50%; }
+.v-pasos[data-paso="4"] { --avance: 100%; }
+.v-pasos li { position: relative; display: grid; justify-items: center; gap: 6px; text-align: center; }
+.v-nodo {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--line-hover);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--muted);
+  font: 600 .8rem/1 var(--mono);
+}
+.v-nodo svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.v-pasos[data-sellar] li:last-child .v-nodo svg { transform-box: fill-box; transform-origin: center; }
+.v-pasos li[data-estado="firmado"] .v-nodo { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.v-pasos li[data-estado="actual"] .v-nodo { border-color: var(--action); color: var(--ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--action) 22%, transparent); }
+.v-paso-texto { display: grid; gap: 2px; }
+.v-paso-texto strong { font-weight: 650; font-size: .92rem; }
+.v-paso-texto small { color: var(--muted); font-size: .78rem; line-height: 1.3; }
+.v-pasos li[data-estado="actual"] small { color: var(--ink); font-weight: 600; }
+.v-pasos ol::after {
+  content: "";
+  position: absolute;
+  inset: 14px 16.66% auto;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--action);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.v-pasos[data-completo] ol::after { transform: none; }
+.v-pasos li { z-index: 1; }
+.v-pasos figcaption { margin-block-start: 10px; text-align: center; color: var(--ink); font-weight: 650; font-size: .9rem; }
+.v-pasos[data-completo] li:last-child .v-nodo { border-color: var(--action); background: var(--action); color: var(--action-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .v-pasos[data-sellar] ol::after { animation: v-trazo 320ms ease-out both; }
+  .v-pasos[data-sellar] li:last-child .v-nodo { animation: v-sello 260ms cubic-bezier(.2, .8, .2, 1) 240ms both; }
+  .v-pasos[data-sellar] li:last-child .v-nodo svg { animation: v-check 200ms ease-out 300ms both; }
+  .v-pasos[data-sellar] ol::before { transition: none; }
+  .mobile-action:disabled:has(+ *), .v-firmando { cursor: progress; }
+}
+@keyframes v-trazo { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes v-sello { from { transform: scale(.86) rotate(-5deg); } }
+@keyframes v-check { from { opacity: .7; transform: scale(.9); } }
+
+/* Signing: the primary button becomes a ring while the signature travels. */
+@media (prefers-reduced-motion: no-preference) {
+  .v-en-shell .mobile-content[aria-busy="true"] .mobile-action:disabled::after,
+  .v-en-shell .mobile-action[aria-busy="true"]::after {
+    content: "";
+    width: 18px;
+    height: 18px;
+    margin-inline-start: 10px;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    animation: v-anillo 800ms linear infinite;
+  }
+}
+@keyframes v-anillo { to { rotate: 1turn; } }
+
+/* One contribution keeps its identity between the inbox and its page. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* Sign-in and satellites (event, focus group, surveys): the garden fills one side, the page sits
+   on paper on the other. The footer stays: it is how a newcomer reaches «¿Qué es Vespi Contributions?». */
+.mobile-contributions.v-ingreso { display: grid; align-content: start; gap: 16px; }
+.v-ingreso :is(.mobile-top, .mobile-sheet, .mobile-footer) { width: min(100%, 34rem); justify-self: center; }
+.v-ingreso .mobile-footer { margin: 0; }
+.v-satelite.event-page .mobile-sheet { display: block; }
+.v-satelite .event-page-art { display: none; }
+.v-ingreso.v-satelite :is(.mobile-top, .mobile-sheet, .mobile-footer) { width: min(100%, 34rem); }
+.v-satelite.survey-page .mobile-sheet { display: block; }
+.v-satelite.survey-page .mobile-sheet::after { content: none; }
+@media (min-width: 901px) {
+  .mobile-contributions.v-ingreso {
+    grid-template-columns: minmax(0, 1.1fr) minmax(26rem, 1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: 0;
+    min-height: 100svh;
+    padding: 0;
+    background: var(--bg);
+  }
+  .v-ingreso::before {
+    content: "";
+    grid-column: 1;
+    grid-row: 1 / -1;
+    min-height: 100svh;
+    border-inline-end: 3px solid var(--action);
+    background: linear-gradient(0deg, rgba(13, 12, 10, .45), transparent 40%), var(--app-garden) 60% center / cover var(--panel);
+  }
+  .v-ingreso .mobile-top { grid-column: 2; margin: 24px auto 0; }
+  .v-ingreso .mobile-sheet { grid-column: 2; align-self: center; margin: 24px auto 32px; }
+  .v-ingreso .mobile-footer { grid-column: 2; margin: 0 auto 24px; }
+}
+@media (max-width: 900px) {
+  .v-ingreso::before {
+    content: "";
+    display: block;
+    order: 1;
+    width: min(100%, 34rem);
+    aspect-ratio: 16 / 9;
+    margin-inline: auto;
+    border-radius: 14px;
+    background: var(--app-garden) 60% 35% / cover var(--panel);
+  }
+  .v-satelite::before { aspect-ratio: 3 / 1; }
+  .v-ingreso .mobile-top { order: 0; }
+  .v-ingreso .mobile-sheet { order: 2; }
+  .v-ingreso .mobile-footer { order: 3; }
+}
+
+/* The app entrance is a single workspace over the garden. */
+.mobile-contributions.v-acceso { background: var(--bg); }
+.v-acceso::before { content: none; }
+.v-acceso .mobile-top { margin: 0; }
+.v-acceso-ajustes { position: relative; }
+.v-acceso-ajustes > summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--line-hover);
+  border-radius: 12px;
+  background: var(--bg);
+  list-style: none;
+  cursor: pointer;
+}
+.v-acceso-ajustes > summary::-webkit-details-marker { display: none; }
+.v-acceso-ajustes > summary:hover { background: var(--raised); }
+.v-acceso-ajustes .mobile-settings { position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 2; padding: 6px; background: var(--panel); }
+.v-acceso .mobile-sheet { margin: 0; border-radius: 20px; }
+.v-acceso .mobile-content { animation: none; }
+.v-acceso .mobile-content h1 { font: 750 clamp(2rem, 6vw, 3.25rem)/1.05 var(--display); }
+.v-acceso .mobile-content > p { color: var(--muted); }
+.v-acceso .mobile-actions { margin-block-start: .45rem; }
+.v-acceso :is(.mobile-action, .mobile-secondary, .mobile-text-action, .mobile-actions input) { border-radius: 12px; }
+.v-acceso-espera { padding: clamp(1.15rem, 5vw, 2.25rem); }
+@media (min-width: 901px) {
+  .mobile-contributions.v-acceso {
+    isolation: isolate;
+    grid-template: auto minmax(19rem, 1fr) auto / minmax(0, 1fr);
+    gap: 0;
+    padding: 0;
+    width: min(48rem, calc(100% - 64px));
+    min-height: clamp(34rem, 76svh, 44rem);
+    margin: clamp(2rem, 10svh, 6rem) auto 2rem;
+    border: 1px solid var(--line-hover);
+    border-radius: 24px;
+    background: var(--panel);
+    box-shadow: 0 26px 85px #0005;
+  }
+  .v-acceso::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    border: 0;
+    pointer-events: none;
+    background: linear-gradient(0deg, color-mix(in srgb, var(--bg) 65%, transparent), transparent 70%),
+      var(--app-garden) 62% center / cover no-repeat var(--bg);
+  }
+  .v-acceso :is(.mobile-top, .mobile-sheet, .mobile-footer) {
+    grid-column: 1;
+    width: 100%;
+    background: var(--panel);
+  }
+  .v-acceso .mobile-top { padding-inline: 24px; border-radius: 23px 23px 0 0; border-width: 0 0 1px; }
+  .v-acceso .mobile-sheet { align-self: stretch; display: grid; place-items: start center; border: 0; border-radius: 0; }
+  .v-acceso .mobile-content { width: min(100%, 32rem); padding: clamp(1.75rem, 4vw, 3rem); }
+  .mobile-contributions.v-acceso .mobile-footer {
+    width: 100%;
+    flex-wrap: wrap;
+    padding: 4px 24px;
+    margin: 0;
+    border-radius: 0 0 23px 23px;
+  }
+  .v-acceso .mobile-footer :is(.footer-site, .footer-social) { flex-wrap: wrap; }
+}
+
+/* «Revisar antes de firmar»: the consequence, in plain words, one row per question. */
+.v-consecuencia { display: grid; width: 100%; margin: 0; border-block-start: 1px solid var(--line); }
+.v-consecuencia > div { display: grid; gap: 4px; padding: 12px 0; border-block-end: 1px solid var(--line); }
+.v-consecuencia dt { color: var(--muted); font: 600 .75rem/1.3 var(--body); letter-spacing: .04em; text-transform: uppercase; }
+.v-consecuencia dd { margin: 0; color: var(--ink); line-height: 1.5; }
+.v-consecuencia blockquote { margin: 0; font-family: var(--display); font-size: 1.125rem; line-height: 1.4; }
+.v-consecuencia [data-mainnet] dd { color: var(--ink); }
+@media (min-width: 640px) {
+  .v-consecuencia > div { grid-template-columns: 10rem minmax(0, 1fr); gap: 16px; align-items: baseline; }
+}
+/* What only a machine needs (account, fingerprint) lives in one «Verificable» block, in mono. */
+.v-verificable code, .v-verificable summary code { font-family: var(--mono); font-size: .8rem; }
+.v-verificable { width: 100%; margin-block-start: 8px; border-block-start: 1px solid var(--line); }
+.v-verificable[open] > :not(summary) { margin-block: 12px; }
+.v-verificable h2 { margin: 0; color: var(--muted); font: 600 .75rem/1.3 var(--body); letter-spacing: .04em; text-transform: uppercase; }
+.v-verificable :is(dd, a, li) { font-family: var(--mono); font-size: .78rem; overflow-wrap: anywhere; }
+.v-verificable ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.v-recibo-titulo { margin: 8px 0 0; font: 650 1.25rem/1.2 var(--display); }
+
+/* Recipient first: a readable note, with the signed history and proof one disclosure away. */
+.v-en-shell .mobile-content.v-recibo-resumen { padding: 28px; row-gap: 8px; }
+.v-recibo-resumen > h1 { margin-bottom: 0; }
+.v-recibo-resumen > .v-pasos { margin: 8px 0; padding-top: 0; }
+.v-recibo-resumen .v-paso-texto small { display: none; }
+.v-recibo-aporte { width: 100%; padding-block: 16px; border-block: 1px solid var(--line); }
+.v-recibo-etiqueta { margin: 0 0 10px; color: var(--muted); font-size: .8rem; }
+.v-recibo-historia { width: 100%; }
+:is(.v-recibo-historia, .v-verificable) > summary { min-height: 44px; padding-block: 12px; cursor: pointer; color: var(--muted); font-size: .9rem; }
+:is(.v-recibo-historia, .v-verificable) > summary:hover { color: var(--ink); }
+.v-recibo-historia[open] > :not(summary) { margin-block: 12px; }
+.v-recibo-resumen > .mobile-text-action { justify-content: start; width: auto; padding: 4px 0; color: var(--system); font-size: .9rem; }
+.v-recibo-resumen > .v-verificable { margin-top: 0; }
+@media (max-width: 900px) {
+  .v-en-shell .mobile-content.v-recibo-resumen { padding: 20px; }
+}
+
+.v-acceso .v-pie-acceso { order: 3; grid-column: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); border-radius: 0 0 23px 23px; }
+.v-pie-acceso a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font: 500 .84rem var(--body); }
+.v-pie-acceso a:hover { color: var(--system); }
+@media(min-width:901px) {
+  .mobile-contributions.v-ingreso.v-acceso { min-height: min(34rem, 85svh); gap: 0; }
+  .v-ingreso.v-acceso > :is(.mobile-sheet,.mobile-top,.v-pie-acceso) { margin: 0; width: 100%; max-width: none; }
+  .v-ingreso.v-acceso .mobile-top { border-radius: 23px 23px 0 0; }
+}
+
+/* Never paint the last route under the next section; the shared frame stays visible. */
+.v-main[data-route-pending] > :not(.v-ruta-espera) { display: none; }
+.v-main > .v-ruta-espera { align-self: start; width: min(100%, 26rem); }
+
+/* Transient feedback stays above the mobile tabs without covering the task. */
+.v-feedback-region { position: fixed; inset-inline: 16px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 30; pointer-events: none; display: grid; justify-items: center; }
+.v-feedback-message { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.v-feedback { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; width: min(100%,28rem); padding: 8px 8px 8px 16px; border: 1px solid var(--line-hover); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: 0 8px 32px #0002; pointer-events: auto; font: 500 .9375rem/1.45 var(--body); }
+.v-feedback > svg { color: var(--system); }
+.v-feedback > span { overflow-wrap: anywhere; }
+.v-feedback button { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 8px; border: 0; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
+.v-feedback button:hover { background: var(--raised); }
+.v-feedback button:focus-visible { outline: 2px solid var(--system); outline-offset: 2px; }
+.v-trabajando { display: flex; align-items: center; gap: 10px; min-height: 32px; margin: 0; color: var(--muted); font: 450 .875rem/1.5 var(--body); }
+.v-trabajando-marca { flex: 0 0 16px; height: 16px; border: 2px solid var(--line-hover); border-top-color: var(--system); border-radius: 50%; }
+@media (max-width: 900px) { .v-feedback-region { bottom: calc(92px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .v-trabajando-marca { animation: v-trabajo-giro 1s linear infinite; }
+  .v-feedback { animation: v-aviso-entrada 180ms ease-out; }
+  .v-app .v-agenda-espera i { animation: v-carga-pulso 1.6s ease-in-out infinite alternate; }
+}
+@keyframes v-trabajo-giro { to { transform: rotate(1turn); } }
+@keyframes v-aviso-entrada { from { opacity: 0; transform: translateY(6px); } }
+@keyframes v-carga-pulso { to { opacity: .45; } }

@@ -1,4 +1,4 @@
-// Kernel commit 1f558b8 (vespi kernel repo).
+// Kernel commit 005d7b8 (vespi kernel repo), branch contributions/recibo.
 // Source: test/contributions-chain.test.js, with paths pointed at this copy.
 // Do not edit: change the source and re-copy.
 'use strict';

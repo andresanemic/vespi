@@ -12,6 +12,7 @@ const { onboardingToken }: typeof import('./stellar-server') = await import(new 
 const { encounterAnchorMessage, encounterFingerprintStatement, proposalMessage, sessionMessage }: typeof import('./encounters') =
   await import(new URL('encounters.ts', import.meta.url).href);
 const { PER_IP }: typeof import('./rate-limit') = await import(new URL('rate-limit.ts', import.meta.url).href);
+const { profileMessage }: typeof import('./profile-authorization') = await import(new URL('profile-authorization.ts', import.meta.url).href);
 
 const routes = [
   ['account', 'POST'], ['activity/[account]', 'GET'], ['chains/[digest]', 'GET'],
@@ -71,21 +72,44 @@ function configure(t: TestContext) {
 }
 
 let requestId = 0;
-function invoke(route: Route, method: Method, body?: Record<string, unknown>, query = '', headers?: HeadersInit) {
+function invoke(route: Route, method: Method, body?: Record<string, unknown>, query = '', headers?: HeadersInit, account = actorId) {
   const handler = handlers.get(method + route);
   assert.ok(handler);
-  const path = route.replace('[digest]', digest).replace('[account]', actorId);
+  const path = route.replace('[digest]', digest).replace('[account]', account);
   const requestHeaders = new Headers(headers);
   requestHeaders.set('x-forwarded-for', 'test-' + requestId++);
   return handler(new Request('https://example.invalid/api/contributions/' + path + query, {
     method, body: body === undefined ? undefined : JSON.stringify(body), headers: requestHeaders,
-  }), { params: Promise.resolve({ digest, account: actorId }) });
+  }), { params: Promise.resolve({ digest, account }) });
 }
 
 async function assertFailure(response: Response, status: number, reason: string) {
   assert.equal(response.status, status);
   assert.deepEqual(await response.json(), { ok: false, reason });
 }
+
+test('delivery authorization is available with a confirmed index and preserves the v1 index body', async t => {
+  configure(t);
+  const proof = 'sep53:' + actor.signMessage(new TextDecoder().decode(
+    assignmentMessage(digest, contributor.publicKey(), 'mainnet'))).toString('base64');
+  const index = {
+    version: 1, digest, network: 'stellar:pubnet', txHash: 'b'.repeat(64),
+    ledger: 12, envelopeXdr: 'AAAA', rehearsal: false,
+  };
+  let confirmed = false;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ result: JSON.stringify({
+    intent: { digest, assignment: proof }, ...(confirmed && { index }),
+  }) }));
+  const read = () => invoke('receipts/[digest]', 'GET', undefined, '?network=mainnet&format=index');
+  const pending = await read();
+  assert.equal(pending.status, 404);
+  assert.equal(pending.headers.has('X-Vespi-Assignment'), false);
+  confirmed = true;
+  const published = await read();
+  assert.equal(published.status, 200);
+  assert.equal(published.headers.get('X-Vespi-Assignment'), proof);
+  assert.deepEqual(await published.json(), index);
+});
 
 function blockServices(t: TestContext) {
   const unexpected = () => { throw new Error('Unexpected service call'); };
@@ -145,11 +169,13 @@ const receiptFields = {
   kind: 'REQUEST', role: 'requester', actor: actorId, statement: 'Revisa el documento', comment: null,
   chain: null, prev: null, subject: null, evidence: null, createdAt: '2026-11-17T03:00:00.000Z',
 };
-function signedReceipt(passphrase: string, overrides: Record<string, unknown> = {}, signer = actor) {
+function signedReceipt(passphrase: string, overrides: Record<string, unknown> = {}, signer = actor,
+  previousSequence = '1') {
   const bytes = canonicalBytes({ ...receiptFields, ...overrides, actor: signer.publicKey() });
   const hash = createHash('sha256').update(bytes).digest();
-  const tx = new TransactionBuilder(new Account(signer.publicKey(), '1'), { fee: '100', networkPassphrase: passphrase })
-    .addMemo(Memo.hash(hash)).addOperation(Operation.bumpSequence({ bumpTo: '2' })).setTimeout(180).build();
+  const tx = new TransactionBuilder(new Account(signer.publicKey(), previousSequence), { fee: '100', networkPassphrase: passphrase })
+    .addMemo(Memo.hash(hash)).addOperation(Operation.bumpSequence({ bumpTo: (BigInt(previousSequence) + BigInt(1)).toString() }))
+    .setTimeout(180).build();
   tx.sign(signer);
   return { bytes, xdr: tx.toXDR(), digest: hash.toString('hex') };
 }
@@ -167,8 +193,8 @@ test('every mainnet entry point fails closed on incomplete configuration before 
     await assertFailure(await invoke('account', 'POST', { network: 'mainnet', action: 'prepare', publicKey: actorId }), 503, 'mainnet-unavailable');
     process.env[key] = value;
   }
-  for (const empty of ['', '   ', ' , ,, ', 'not-a-public-key']) {
-    process.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = empty;
+  for (const malformed of [' , ,, ', 'not-a-public-key']) {
+    process.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = malformed;
     await assertFailure(await invoke('receipts/index', 'GET', undefined, '?network=mainnet'), 503, 'mainnet-unavailable');
   }
 });
@@ -211,6 +237,130 @@ test('mainnet denies accounts outside its list before any service', async t => {
     invoke('encounters', 'POST', { id: digest.slice(0, 32), action: 'respond', account, ...mainnet }),
   ];
   for (const response of await Promise.all(requests)) await assertFailure(response, 403, 'account-not-allowed');
+});
+
+test('an explicitly empty mainnet allowlist opens mainnet to any Stellar account, with the spend cap intact', { timeout: 10000 }, async t => {
+  configure(t);
+  process.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = '';
+  const account = outsider.publicKey();
+  const expiresAt = Math.floor(Date.now() / 1000) + 300;
+  let onHorizon = false;
+  let budgetExhausted = false;
+  const stored = new Map<string, string>();
+  const submitted = new Map<string, FeeBumpTransaction>();
+  const sequences = new Map<string, string>();
+
+  t.mock.method(Horizon.Server.prototype, 'loadAccount', async function (this: HorizonInstance, id: string) {
+    assert.equal(horizonNetwork(this), 'mainnet');
+    if (id === account && !onHorizon) throw { response: { status: 404 } };
+    return new Account(id, onHorizon && (id === account || id === contributor.publicKey())
+      ? sequences.get(id) ?? '1' : '79');
+  });
+  t.mock.method(Horizon.Server.prototype, 'feeStats', async function (this: HorizonInstance) {
+    assert.equal(horizonNetwork(this), 'mainnet');
+    return { fee_charged: { p90: '100' } };
+  });
+  t.mock.method(Horizon.Server.prototype, 'submitTransaction', async function (this: HorizonInstance, tx: FeeBumpTransaction) {
+    assert.equal(horizonNetwork(this), 'mainnet');
+    const hash = tx.hash().toString('hex');
+    submitted.set(hash, tx);
+    if (tx instanceof FeeBumpTransaction) {
+      const inner = tx.innerTransaction;
+      sequences.set(inner.source, inner.sequence);
+    }
+    return { hash, ledger: 500 };
+  });
+  t.mock.method(Horizon.Server.prototype, 'transactions', function (this: HorizonInstance) {
+    assert.equal(horizonNetwork(this), 'mainnet');
+    return { transaction: (hash: string) => ({ call: async () => {
+      const tx = submitted.get(hash);
+      assert.ok(tx);
+      return { successful: true, ledger_attr: 500, envelope_xdr: tx.toXDR(), created_at: new Date().toISOString() };
+    } }) };
+  });
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (String(url) === 'https://horizon.stellar.org/accounts/' + account) {
+      return Response.json({ thresholds: { low_threshold: 0 }, signers: [
+        { key: account, type: 'ed25519_public_key', weight: 1 },
+      ] });
+    }
+    assert.equal(url, required.CONTRIB_KV_MAINNET_REST_API_URL);
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer main-redis');
+    const args = JSON.parse(String(init.body));
+    const key = String(args[3]);
+    if (args[0] === 'HGET') return Response.json({ result: stored.get(String(args[2])) ?? null });
+    if (args[0] === 'HSCAN') return Response.json({ result: ['0', []] });
+    assert.equal(args[0], 'EVAL');
+    if (key.includes(':sponsor-budget:')) {
+      assert.equal(key, 'contributions:mainnet:sponsor-budget:' + mainSponsor.publicKey());
+      assert.equal(args[6], 200000000);
+      return Response.json({ result: budgetExhausted ? 'exhausted' : 'reserved' });
+    }
+    if (key === 'contributions:mainnet:channel-leases') {
+      if (typeof args[4] === 'number') return Response.json({ result: channel.publicKey() });
+      return Response.json({ result: 1 });
+    }
+    if (key.endsWith(':profiles')) return Response.json({ result: 'created' });
+    assert.equal(key, 'contributions:mainnet:receipts');
+    stored.set('receipt:' + args[5], String(args[9]));
+    return Response.json({ result: args[4] === 'confirm' ? 1 : 'reserved' });
+  });
+
+  const { GET: networkDiscovery } = await import(new URL('../../app/api/contributions/network/route.ts', import.meta.url).href);
+  const discovered = await networkDiscovery(new Request('https://example.invalid/api/contributions/network?account=' + account));
+  assert.deepEqual(await discovered.json(), { mainnet: true });
+
+  const prepare = await invoke('account', 'POST', { network: 'mainnet', action: 'prepare', publicKey: account });
+  const pending = await prepare.json();
+  assert.equal(prepare.status, 200, JSON.stringify(pending));
+  const onboarding = new Transaction(pending.xdr, Networks.PUBLIC);
+  onboarding.sign(outsider);
+  const activated = await invoke('account', 'POST', { network: 'mainnet', action: 'complete',
+    xdr: onboarding.toXDR(), token: pending.token });
+  const activation = await activated.json();
+  assert.equal(activated.status, 200, JSON.stringify(activation));
+  onHorizon = true;
+
+  const request = signedReceipt(Networks.PUBLIC, {}, outsider);
+  const prepares = [
+    { ...receiptFields, actor: account, network: 'mainnet' },
+    { ...receiptFields, kind: 'CONTRIBUTE', role: 'contributor', actor: contributor.publicKey(),
+      chain: request.digest, prev: request.digest, network: 'mainnet' },
+    { ...receiptFields, kind: 'ACCEPT', role: 'requester', actor: account,
+      chain: request.digest, prev: request.digest, subject: request.digest, network: 'mainnet' },
+  ];
+  for (const receipt of prepares) {
+    const response = await invoke('receipts/prepare', 'POST', receipt);
+    assert.equal(response.status, 200, JSON.stringify(await response.json()));
+  }
+  const anchoredRequest = await invoke('receipts/anchor', 'POST', { ...request, network: 'mainnet' });
+  const requestIndex = await anchoredRequest.json();
+  assert.equal(anchoredRequest.status, 200, JSON.stringify(requestIndex));
+  const assignment = outsider.sign(Buffer.from(assignmentMessage(request.digest, contributor.publicKey(), 'mainnet'))).toString('hex');
+  const contribution = signedReceipt(Networks.PUBLIC,
+    { kind: 'CONTRIBUTE', role: 'contributor', chain: request.digest, prev: request.digest }, contributor);
+  const anchoredContribution = await invoke('receipts/anchor', 'POST', { ...contribution, network: 'mainnet', assignment });
+  const contributionIndex = await anchoredContribution.json();
+  assert.equal(anchoredContribution.status, 200, JSON.stringify(contributionIndex));
+  const acceptance = signedReceipt(Networks.PUBLIC, { kind: 'ACCEPT', role: 'requester',
+    chain: request.digest, prev: contribution.digest, subject: contribution.digest }, outsider, '2');
+  const anchoredAcceptance = await invoke('receipts/anchor', 'POST', { ...acceptance, network: 'mainnet' });
+  const acceptanceIndex = await anchoredAcceptance.json();
+  assert.equal(anchoredAcceptance.status, 200, JSON.stringify(acceptanceIndex));
+
+  const profile = await invoke('profiles', 'POST', { account, displayName: 'Andrés', expiresAt, network: 'mainnet',
+    signature: outsider.sign(Buffer.from(profileMessage(account, 'Andrés', expiresAt, 'mainnet'))).toString('hex') });
+  const published = await profile.json();
+  assert.equal(profile.status, 200, JSON.stringify(published));
+  const activity = await invoke('activity/[account]', 'GET', undefined, '?network=mainnet', undefined, account);
+  assert.equal(activity.status, 200);
+
+  budgetExhausted = true;
+  const blocked = await invoke('receipts/anchor', 'POST', {
+    ...signedReceipt(Networks.PUBLIC, { statement: 'Otro registro' }, outsider, '3'), network: 'mainnet',
+  });
+  await assertFailure(blocked, 409, 'budget-exhausted');
+  budgetExhausted = false;
 });
 
 test('mainnet rejects ATTEST, SURVEY, REPORT and photo evidence on prepare, anchor and the fee-bump alias', async t => {
@@ -488,6 +638,9 @@ test('mainnet encounter reads and unsigned actions stop before Redis without an 
   await assertFailure(await invoke('encounters', 'GET', undefined, query), 401, 'sign-in');
   await assertFailure(await invoke('encounters', 'GET', undefined, query, { Cookie: cookie(actor, 'testnet') }), 401, 'sign-in');
   await assertFailure(await invoke('encounters', 'GET', undefined, query, { Cookie: cookie(outsider, 'mainnet') }), 403, 'account-not-allowed');
+  await assertFailure(await invoke('encounters', 'POST', { id, action: 'respond', account: actorId, network: 'mainnet' }), 401, 'sign-in');
+  process.env.CONTRIB_ALLOWED_ACCOUNTS_MAINNET = '';
+  await assertFailure(await invoke('encounters', 'GET', undefined, query), 401, 'sign-in');
   await assertFailure(await invoke('encounters', 'POST', { id, action: 'respond', account: actorId, network: 'mainnet' }), 401, 'sign-in');
 });
 

@@ -56,11 +56,6 @@ export default function ContributionPage({ lang, network, entry }: Props) {
           aria-label={t('Read in English', 'Leer en español')}>{t('EN', 'ES')}</a>}
     </PublicContributionHeader>
     <div className="mobile-sheet">
-      <div className="mobile-network" data-mainnet={mainnet || undefined}>
-        <span className="mobile-network-label">{mainnet && <span className="mobile-network-dot" aria-hidden="true" />}
-          {mainnet ? 'Mainnet' : 'Testnet'}
-        </span>
-      </div>
       <section className="mobile-content">
         {!entry ? <h1>{t('Aporte temporalmente no disponible', 'Contribution temporarily unavailable')}</h1> : <>
           <h1>{entry.a.displayName} {t('y', 'and')} {entry.b.displayName}</h1>

@@ -7,11 +7,13 @@ import { contributionLimiter, mainnetContributionLimiter } from '@/lib/contribut
 export const dynamic = 'force-dynamic';
 
 const STATUS: Record<string, number> = {
+  'invitation-required': 403,
   'anchor-pending': 409, 'chain-conflict': 409, 'retry-with-fresh-transaction': 409,
   'budget-exhausted': 409, 'budget-unavailable': 503, 'anchor-unavailable': 503,
   'config-error': 503, 'anchor-mismatch': 502, 'inner-failed': 422, 'evidence-unavailable': 422,
   'mainnet-not-supported': 400, 'organizer-required': 403, 'account-not-allowed': 403, 'survey-closed': 410,
   'event-not-open': 409, 'event-closed': 410, 'attendance-already-signed': 409,
+  'wallet-multisig': 403, 'account-unavailable': 503,
 };
 
 function requestedActor(body: Record<string, unknown>) {

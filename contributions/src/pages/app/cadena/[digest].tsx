@@ -1,27 +1,30 @@
 import type { GetServerSideProps } from 'next';
 import Head from 'next/head';
-import ThemeSwitch from '@/components/ThemeSwitch';
-import AppBrand from '@/app/app/AppBrand';
+import { useCallback } from 'react';
+import { useRouter } from 'next/router';
+import AppShell, { AppFrame } from '@/app/app/shell/AppShell';
+import { MobileNetworkControl } from '@/app/app/MobileFlowControls';
 import { GET as readHead } from '@/app/api/contributions/chains/[digest]/route';
 import { GET as readReceipt } from '@/app/api/contributions/receipts/[digest]/route';
 import { GET as readProfile } from '@/app/api/contributions/profiles/[account]/route';
 import { chainEvidenceScope, evidenceApiUrl, readEvidenceChain } from '@/lib/contributions/chain-evidence.mjs';
 import { contributionNetwork, DEFAULT_NETWORK, parseContributionNetwork, type ContributionNetwork } from '@/lib/contributions/network';
 import { SITE_URL } from '@/lib/seo';
+import { aporteHref } from '@/lib/contributions/app-links';
 const copy = {
   es: {
-    title: 'Resultado de la cadena', description: 'Consulta las huellas, las cuentas firmantes y las transacciones de la cadena de aportes.',
-    pending: 'Cadena en curso', pendingBody: 'El resultado estará disponible cuando se confirmen los tres pasos.',
-    unavailable: 'Resultado no disponible', unavailableBody: 'No se pudo verificar la cadena. Vuelve a intentarlo más tarde.',
+    title: 'Verificación en Stellar', description: 'Consulta las firmas y transacciones que verifican este recibo en Stellar.',
+    pending: 'Registro en curso', pendingBody: 'La verificación estará disponible cuando se confirmen los tres pasos.',
+    unavailable: 'Verificación no disponible', unavailableBody: 'No se pudo verificar el recibo en Stellar. Vuelve a intentarlo más tarde.',
     roles: ['Solicitud', 'Aporte', 'Aceptación'], actors: ['Solicitante', 'Colaborador', 'Solicitante'],
     verified: '3 pasos verificados', fingerprint: 'Huella', transaction: 'Transacción', revision: 'Versión', accepted: 'aceptada',
     checks: 'El servidor comprobó la huella de cada recibo, el memo y la firma de su transacción, y el enlace con el recibo anterior.',
     repository: 'Paquete de evidencia',
   },
   en: {
-    title: 'Chain result', description: 'See the receipt hashes, signing accounts and transactions in this contribution chain.',
-    pending: 'Chain in progress', pendingBody: 'The result will be available when all three steps are confirmed.',
-    unavailable: 'Result unavailable', unavailableBody: 'The chain could not be verified. Try again later.',
+    title: 'Stellar verification', description: 'See the signatures and transactions that verify this receipt on Stellar.',
+    pending: 'Record in progress', pendingBody: 'Verification will be available when all three steps are confirmed.',
+    unavailable: 'Verification unavailable', unavailableBody: 'The receipt could not be verified on Stellar. Try again later.',
     roles: ['Request', 'Contribution', 'Acceptance'], actors: ['Requester', 'Contributor', 'Requester'],
     verified: '3 verified steps', fingerprint: 'Digest', transaction: 'Transaction', revision: 'Version', accepted: 'accepted',
     checks: 'The server checked each receipt digest, its transaction memo and signature, and its link to the previous receipt.',
@@ -112,7 +115,7 @@ function ChainMetadata({ lang, network, path, state }: Props) {
   const image = new URL('/og-chain-' + network + '-' + lang + '.png', SITE_URL).href;
   const alt = 'Vespi Contributions · Stellar ' + network + ' · ' + t.verified;
   return <Head>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="robots" content="noindex, nofollow" />
@@ -141,26 +144,22 @@ const short = (value: string) => value.slice(0, 6) + '…' + value.slice(-6);
 
 export default function ChainResult(props: Props) {
   const { lang, network, path, state, steps, explorer, scope, repository } = props;
+  const router = useRouter();
+  const onLanguage = useCallback(() => {
+    void router.replace({ pathname: router.pathname, query: { ...router.query, lang: lang === 'es' ? 'en' : 'es' } });
+  }, [router, lang]);
+  const config = {
+    context: { lang, network }, active: 'aportes' as const, onLanguage,
+    controls: <MobileNetworkControl lang={lang} network={network} locked={lang === 'es' ? 'Este recibo está registrado en ' + (network === 'mainnet' ? 'Mainnet.' : 'Testnet.') : 'This receipt is recorded on ' + (network === 'mainnet' ? 'Mainnet.' : 'Testnet.')} />,
+    back: { href: aporteHref(path.split('/').at(-1)!.split('?')[0], { lang, network }, { recibo: true }),
+      label: lang === 'es' ? 'Volver al recibo' : 'Back to receipt' },
+  };
   const t = copy[lang];
   const complete = state === 'complete';
   const date = new Intl.DateTimeFormat(lang === 'es' ? 'es-CL' : 'en', { dateStyle: 'medium', timeZone: 'UTC' });
-  return <main className="mobile-contributions chain-result" lang={lang}>
+  return <AppFrame initialConfig={config}><AppShell {...config}>
     <ChainMetadata {...props} />
-    <header className="mobile-top">
-      <AppBrand />
-      <div className="mobile-settings">
-        <a href={path + (path.includes('?') ? '&' : '?') + 'lang=' + (lang === 'es' ? 'en' : 'es')}
-          aria-label={lang === 'es' ? 'Read in English' : 'Leer en español'}>{lang === 'es' ? 'EN' : 'ES'}</a>
-        <ThemeSwitch lang={lang} />
-      </div>
-    </header>
-    <div className="mobile-sheet">
-      <div className="mobile-network" data-mainnet={network === 'mainnet' || undefined}>
-        <span className="mobile-network-label">{network === 'mainnet' && <span className="mobile-network-dot" aria-hidden="true" />}
-          {network === 'mainnet' ? 'Mainnet' : 'Testnet'}
-        </span>
-      </div>
-      <section className="mobile-content" aria-labelledby="chain-heading">
+      <section className="chain-result" aria-labelledby="chain-heading">
         <h1 id="chain-heading">{state === 'complete' ? t.title : t[state]}</h1>
         {complete ? <>
           <ol className="chain-steps" role="list">
@@ -192,6 +191,5 @@ export default function ChainResult(props: Props) {
           </section>
         </> : <p>{state === 'pending' ? t.pendingBody : t.unavailableBody}</p>}
       </section>
-    </div>
-  </main>;
+  </AppShell></AppFrame>;
 }

@@ -8,6 +8,7 @@ import { createReceiptRegistry } from './receipt-registry';
 import { createPrivateSurveyStore } from './survey-intake';
 import { DEFAULT_NETWORK } from './network';
 import { readYerkoSettings } from './yerko-event';
+import { walletAccountAuthority } from './wallet-account';
 
 export function makeReceiptAnchor(network = DEFAULT_NETWORK, env: Record<string, string | undefined> = process.env) {
   const deps = makeFeeBumpDeps(network, env);
@@ -30,5 +31,6 @@ export function makeReceiptAnchor(network = DEFAULT_NETWORK, env: Record<string,
     yerko: network === DEFAULT_NETWORK ? readYerkoSettings(env) : undefined,
     photoExists: async (actor, digest) => !!await photos.read(actor, digest),
     accountAllowed: actor => accountAllowed(readAccountAllowlist(env, network), actor),
+    walletAuthority: actor => walletAccountAuthority(actor, network),
   }, network);
 }

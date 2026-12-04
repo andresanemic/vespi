@@ -300,9 +300,16 @@ async function audit(page, name) {
   if (captures) await page.screenshot({ path: join(captures, name + '.png') });
 }
 
+// Rediseño week 4: encounters left the app, so `/app` no longer opens their home. Their old links still
+// open the original screens, and «Cómo funciona» leads back to the encounter home they always had.
+async function encounterHome(page) {
+  await page.goto(origin + '/app?vista=como');
+  await btn(page, '← Volver al inicio').click();
+}
+
 async function register(person, name) {
   const { page } = person;
-  await page.goto(origin + '/app');
+  await encounterHome(page);
   await btn(page, 'Menú').click();
   await page.getByRole('navigation').getByRole('button', { name: 'Crear cuenta', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -369,8 +376,14 @@ async function keepEditing(page, path, selector, expectNetworkSwitch) {
 }
 
 async function signOut(page) {
-  await btn(page, 'Menú').click();
-  await page.getByRole('navigation').getByRole('button', { name: 'Mi cuenta', exact: true }).click();
+  const preferences = page.locator('.v-preferencias > summary:visible');
+  if (await preferences.isVisible()) {
+    await preferences.click();
+    await btn(page, 'Mi cuenta').click();
+  } else {
+    await btn(page, 'Menú').click();
+    await page.getByRole('navigation').getByRole('button', { name: 'Mi cuenta', exact: true }).click();
+  }
   page.once('dialog', dialog => dialog.accept());
   await btn(page, 'Cerrar sesión').click();
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -460,7 +473,8 @@ try {
   const { page: a } = author;
   const { page: b } = guest;
   await keepEditing(outsider.page, '/app?vista=registro', '**/api/contributions/network?account=*', false);
-  await a.reload();
+  // Rediseño week 4: plain /app is the new shell; the encounter home opens from its old «Cómo funciona» address.
+  await encounterHome(a);
   await expect(btn(a, 'Testnet, cambiar red')).toBeVisible();
   await expect(a.getByRole('link', { name: '¿Necesitas ayuda? Pide un aporte', exact: true })).toHaveAttribute('href', '/app?vista=aportes&accion=pedir&lang=es');
   await expect(outsider.page.locator('.mobile-network button[aria-haspopup="dialog"]')).toHaveCount(0);
@@ -492,10 +506,10 @@ try {
   await expect(a.getByText('Invitación privada en mainnet', { exact: true })).toBeVisible();
   await expect(a.getByText('Solo una cuenta habilitada en mainnet puede responder.', { exact: false })).toBeVisible();
   await expect(a.getByText('Quien tenga el enlace de la constancia', { exact: false })).toBeVisible();
-  await btn(a, 'Read in English').click();
+  await a.getByRole('combobox', { name: 'Idioma', exact: true }).selectOption('en');
   await expect(a.getByText('Only an account enabled on mainnet can respond.', { exact: false })).toBeVisible();
   await expect(a.getByText('Anyone with the certificate link', { exact: false })).toBeVisible();
-  await btn(a, 'Leer en español').click();
+  await a.getByRole('combobox', { name: 'Language', exact: true }).selectOption('es');
   await audit(a, 'mainnet-proponer');
   await btn(a, 'Preparar invitación').click();
   const invitation = await copy(a, 'Copiar enlace');
@@ -558,8 +572,21 @@ try {
         link.searchParams.set('theme', theme);
         link.searchParams.set('lang', lang);
         await b.goto(link.href);
-        await expect(b.locator('.mobile-network[data-mainnet] .mobile-network-label')).toHaveCSS('background-color',
-          theme === 'dark' ? 'rgb(243, 238, 230)' : 'rgb(61, 50, 37)');
+        // Rediseño week 4: mainnet reads as real money: error-coloured border and its own «Dinero real» tag.
+        // Meridian keeps its own palette, so the border is checked against the page's own --error token.
+        const chip = b.locator('.mobile-network[data-mainnet] .mobile-network-chip');
+        // The header re-renders, so border and token are read together from one connected element.
+        await expect.poll(() => chip.evaluate(el => {
+          if (!el.isConnected) return 'detached';
+          const probe = document.createElement('i');
+          el.parentNode.appendChild(probe);
+          probe.style.color = 'var(--error)';
+          const token = getComputedStyle(probe).color;
+          probe.remove();
+          const border = getComputedStyle(el).borderTopColor;
+          return border === token ? 'error colour' : border + ' / ' + token;
+        })).toBe('error colour');
+        await expect(b.locator('.mobile-network[data-mainnet] .mobile-network-real')).toHaveText(lang === 'es' ? 'Dinero real' : 'Real money');
         await btn(b, lang === 'es' ? 'Confirmar encuentro' : 'Confirm encounter').click();
         const notice = lang === 'es' ? warning : 'Anchoring makes the transaction';
         await expect(b.getByRole('dialog').getByText(notice, { exact: false })).toBeVisible();
@@ -622,7 +649,7 @@ try {
   await expect(a.getByRole('heading', { name: 'Mi declaración personal' })).toBeVisible();
 
   author.expectNetwork('testnet');
-  await a.goto(origin + '/app');
+  await encounterHome(a);
   await expect(btn(a, 'Continuar borrador privado')).toHaveCount(0);
   await legacyWizard(a, 'testnet');
   await expect(a.locator('#title')).toHaveValue('');
@@ -641,7 +668,7 @@ try {
   const testReceipt = await copy(b, 'Compartir constancia');
   assert.equal(testReceipt.searchParams.has('network'), false);
   await checkProof(testReceipt, 'testnet');
-  await a.goto(origin + '/app');
+  await encounterHome(a);
   await legacyWizard(a, 'testnet');
   await finishDraft(a, 'testnet', { personal: true });
   await btn(a, 'Guardar declaración').click();
@@ -724,7 +751,8 @@ try {
     await expect.poll(() => Boolean(originalClose)).toBe(true);
     assert.equal(originalClose.account, author.account());
     assert.match(originalClose.sessionId, /^[a-f0-9]{32}$/);
-    await a.reload();
+    // Rediseño week 4: plain /app is now the contributions shell, so the new document opens the encounters home.
+    await encounterHome(a);
     await enter(a);
     assert.equal(repeatClose, 1, 'The new document completes the pending close before signing in');
     await checkSession(author, 'Autora');

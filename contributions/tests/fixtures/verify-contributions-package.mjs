@@ -7,6 +7,8 @@ function check(condition, message) {
 }
 
 const sha256 = data => createHash('sha256').update(data).digest();
+const ed25519 = key => createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), key]),
+  format: 'der', type: 'spki' });
 
 function accountKey(account) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -32,8 +34,7 @@ function verifyXdr(transaction) {
   };
   const signed = (key, hash) => {
     const count = uint();
-    const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), key]);
-    const pub = createPublicKey({ key: spki, format: 'der', type: 'spki' });
+    const pub = ed25519(key);
     let valid = false;
     for (let n = 0; n < count; n++) {
       const hint = take(4);
@@ -98,6 +99,15 @@ for (const [i, entry] of index.receipts.entries()) {
   check(tx.network === index.network && tx.ledger === entry.ledger && tx.txHash === entry.txHash &&
     Number.isFinite(Date.parse(tx.closedAt)), 'transaction record mismatch');
   verifyXdr(tx);
+  if (Object.hasOwn(entry, 'assignment')) {
+    check(i === 1 && receipt.kind === 'CONTRIBUTE' && typeof entry.assignment === 'string' &&
+      /^sep53:(?:[a-f0-9]{128}|[A-Za-z0-9+/]{85}[AQgw]==)$/.test(entry.assignment), 'invalid assignment format or position');
+    const encoded = entry.assignment.slice(6);
+    const bytes = Buffer.from(encoded, encoded.endsWith('==') ? 'base64' : 'hex');
+    const text = JSON.stringify(['vespi:contribution-assignment:v1:' + index.network, index.root, contributor]);
+    const digest = sha256('Stellar Signed Message:\n' + text);
+    check(verify(null, digest, ed25519(accountKey(requester)), bytes), 'invalid assignment signature');
+  }
   if (i === 0) {
     check(receipt.chain === null && receipt.subject === null && receipt.role === 'requester', 'invalid REQUEST');
   } else if (i === index.receipts.length - 1) {

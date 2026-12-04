@@ -1,7 +1,7 @@
 import { Account, Horizon } from '@stellar/stellar-sdk';
 import { contributionNetwork, DEFAULT_NETWORK } from './network';
 import { accountAllowed, readAccountAllowlist } from './sponsor-policy';
-import { createSponsorBudget } from './sponsor-budget';
+import { createSponsorBudget, createSponsorBudgetRelease } from './sponsor-budget';
 import type { Deps } from './handlers';
 
 function notFound(error: unknown) {
@@ -50,5 +50,6 @@ export function makeFeeBumpDeps(network = DEFAULT_NETWORK, env: Deps['env'] = pr
     ...makeHorizonPorts(network),
     env, network, now: () => new Date(),
     reserveSponsorBudget: createSponsorBudget(env, fetch, network),
+    releaseSponsorBudget: createSponsorBudgetRelease(env, fetch, network),
   };
 }

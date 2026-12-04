@@ -12,7 +12,10 @@ export async function GET(request: Request, context: { params: Promise<{ digest:
   try {
     const record = await createReceiptRegistry(selected.env, fetch, selected.network).get(digest);
     if (!record?.index) return Response.json({ ok: false }, { status: 404 });
-    if (new URL(request.url).searchParams.get('format') === 'index') return Response.json(record.index);
+    if (new URL(request.url).searchParams.get('format') === 'index') {
+      const assignment = record.intent.assignment;
+      return Response.json(record.index, assignment ? { headers: { 'X-Vespi-Assignment': assignment } } : undefined);
+    }
     return new Response(record.intent.bytes, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
   } catch {
     return Response.json({ ok: false, reason: 'receipt-unavailable' }, { status: 503 });

@@ -4,7 +4,7 @@
 
 <h1 align="center">Vespi</h1>
 
-**Good work should not disappear into a chat.** Vespi Contributions keeps a shared record of what one person requested, another contributed and the requester accepted, each step signed on Stellar by the person who took it. It currently runs on Stellar testnet, built during the Instawards Chile sprint.
+**Good work should not disappear into a chat.** Vespi Contributions keeps a shared record of what one person requested, another contributed and the requester accepted, each step signed on Stellar by the person who took it. It runs on Stellar testnet and mainnet, built during the Instawards Chile sprint.
 
 <p align="center">
   <a href="./docs/RELEASE_0.1.8_KERNEL.md"><img src="https://img.shields.io/badge/kernel-v0.1.8-D7B698?style=for-the-badge&labelColor=07111A" alt="Kernel v0.1.8"></a>

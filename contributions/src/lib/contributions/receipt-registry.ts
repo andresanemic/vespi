@@ -5,7 +5,7 @@ import { contributionsRedisCredentials } from './redis-credentials.mjs';
 
 export type ReceiptIndex = ReturnType<typeof buildIndexEntry>;
 export type ReceiptIntent = { digest: string; bytes: string; hash: string; deadline: number;
-  chain: string | null; prev: string | null; rehearsal?: boolean; photo?: string };
+  chain: string | null; prev: string | null; rehearsal?: boolean; photo?: string; assignment?: string };
 export type RegisteredReceipt = { intent: ReceiptIntent; index?: ReceiptIndex };
 export class ReceiptIntegrityError extends Error {}
 export type Registry = {
@@ -174,7 +174,7 @@ export function createReceiptRegistry(env: Record<string, string | undefined>, r
       return { cursor: String(result[0]), entries };
     },
     async activity(account: string, cursor: string) {
-      const result = await command(['HSCAN', key, cursor, 'MATCH', 'receipt:*', 'COUNT', 50]);
+      const result = await command(['HSCAN', key, cursor, 'MATCH', 'receipt:*', 'COUNT', 200]);
       if (!Array.isArray(result) || !/^\d+$/.test(String(result[0])) ||
         !Array.isArray(result[1]) || result[1].length % 2 !== 0) throw new Error('Invalid receipt activity page');
       const matching: { root: string; digest: string; action: ActivityEntry['action']; createdAt: string; statement: string }[] = [];

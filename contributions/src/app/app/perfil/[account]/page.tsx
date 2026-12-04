@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { createProfileRegistry } from '@/lib/contributions/profile-registry';
@@ -9,6 +9,7 @@ import { createPublicEncounters, publicProfileLimiter } from '@/lib/contribution
 import { focusAttendanceSlot, focusRoot } from '@/lib/contributions/focus-event';
 import { createReceiptRegistry } from '@/lib/contributions/receipt-registry';
 import { parseContribution } from '@/lib/contributions/kernel/contributions.js';
+import { profileHandleTarget, resolveProfileHandle } from '@/lib/contributions/profile-handles';
 import ProfileView from './ProfileView';
 import '../../mobile.css';
 
@@ -35,7 +36,14 @@ async function readAttendance(root: string, account: string) {
 
 export default async function ProfilePage({ params, searchParams }: ProfileProps) {
   const [{ account }, query, requestHeaders] = await Promise.all([params, searchParams, headers()]);
-  if (!StrKey.isValidEd25519PublicKey(account)) notFound();
+  if (!StrKey.isValidEd25519PublicKey(account)) {
+    // A few known handles (fixed list) open the profile of their account; anything else gets the
+    // not-found page, which explains how profile links work.
+    // A handle may fix its network (e.g. mainnet), which then wins over the default testnet.
+    const handled = resolveProfileHandle(account);
+    if (!handled) notFound();
+    redirect(profileHandleTarget(handled, query));
+  }
   let network;
   try { network = parseContributionNetwork(query.network ?? DEFAULT_NETWORK); }
   catch { notFound(); }
@@ -44,7 +52,10 @@ export default async function ProfilePage({ params, searchParams }: ProfileProps
   const lang = query.lang === 'en' ? 'en' : 'es';
   const hit = publicProfileLimiter.take(requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown', null);
 
-  const profile = hit.ok ? await createProfileRegistry(process.env, fetch, network).get(account).catch(() => undefined) : undefined;
+  const found = hit.ok ? await createProfileRegistry(process.env, fetch, network).get(account).catch(() => undefined) : undefined;
+  // Andrés, 1 dic 2026: on mainnet a wallet without a published name still opens its profile (the wallet is the name),
+  // so its signatures show. Testnet keeps the not-found page.
+  const profile = found === null && network === 'mainnet' ? { account, displayName: account.slice(0, 4) + '…' + account.slice(-4) } : found;
   if (profile === null) notFound();
   const [records, attendance] = await Promise.all([
     profile ? createPublicEncounters(network).list(account, cursor).catch(() => null) : null,

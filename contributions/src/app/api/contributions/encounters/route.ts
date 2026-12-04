@@ -150,7 +150,7 @@ export async function GET(request: Request) {
   if (viewer && allowlist && !allowlist.has(viewer)) return accountNotAllowed();
   const params = new URL(request.url).searchParams;
   const id = params.get('id');
-  if (allowlist && id !== null && !viewer) return failure('sign-in', 401);
+  if (network === 'mainnet' && id !== null && !viewer) return failure('sign-in', 401);
   const registry = createEncounterRegistry(env, fetch, network);
   try {
     if (params.get('session') === '1') {
@@ -243,9 +243,9 @@ export async function POST(request: Request) {
       return setSession(reply({ ok: true, encounter: view(saved, network, key, a.account) }), request, body.session, a.account, network);
     }
     const viewer = readSession(request, network);
-    if (allowlist) {
-      if (viewer && !allowlist.has(viewer)) return accountNotAllowed();
-      if (body.action === 'respond' && (typeof body.account !== 'string' || !allowlist.has(body.account))) return accountNotAllowed();
+    if (network === 'mainnet') {
+      if (viewer && allowlist && !allowlist.has(viewer)) return accountNotAllowed();
+      if (body.action === 'respond' && (typeof body.account !== 'string' || (allowlist && !allowlist.has(body.account)))) return accountNotAllowed();
       if (!viewer) return failure('sign-in', 401);
     }
     const existing = await registry.get(id);
@@ -288,7 +288,7 @@ export async function POST(request: Request) {
       const receipt = await createReceiptRegistry(env, fetch, network).get(body.receipt);
       if (!receipt?.index || receipt.index.network !== contributionNetwork(network).id) return failure('unverified-anchor', 400);
       const value = parseContribution(receipt.intent.bytes);
-      if (value.kind !== 'REQUEST' || value.actor !== actor || (allowlist && !isEncounterFingerprint(value)) ||
+      if (value.kind !== 'REQUEST' || value.actor !== actor || (network === 'mainnet' && !isEncounterFingerprint(value)) ||
         value.comment !== 'vespi:encuentro:' + anchorCommitment) return failure('unverified-anchor', 400);
       const receiptToken = certificateToken(anchorCommitment, network, key);
       const saved = await registry.anchor(id, body.receipt, receiptToken)

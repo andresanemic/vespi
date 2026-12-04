@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './test-imports.mjs';
 
-const { createSponsorBudget }: typeof import('./sponsor-budget') = await import(new URL('./sponsor-budget.ts', import.meta.url).href);
+const { createSponsorBudget, createSponsorBudgetRelease }: typeof import('./sponsor-budget') =
+  await import(new URL('./sponsor-budget.ts', import.meta.url).href);
 
 const env = {
   CONTRIB_SPONSOR_BUDGET_STROOPS: '1200',
@@ -26,11 +27,43 @@ test('budget uses one Redis script with the sponsor, hash, amount and cap', asyn
     assert.equal(keys, 1);
     assert.equal(key, 'contributions:testnet:sponsor-budget:test-sponsor');
     assert.equal(typeof script, 'string');
-    assert.deepEqual(args, [claim.hash, 300, 1200, claim.txHash]);
+    assert.deepEqual(args, [claim.hash, 300, 1200, claim.txHash, '']);
     return Response.json({ result: replies[calls - 1] });
   });
   for (const outcome of expected) assert.deepEqual(await reserve(claim), outcome);
   assert.equal(calls, 3);
+});
+
+test('budget releases only the matching reserved outer hash', async () => {
+  let calls = 0;
+  const release = createSponsorBudgetRelease(env, async (url, init) => {
+    calls++;
+    assert.equal(url, 'https://example.test');
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-only');
+    const [command, script, keys, key, ...args] = JSON.parse(String(init?.body));
+    assert.equal(command, 'EVAL');
+    assert.equal(keys, 1);
+    assert.equal(key, 'contributions:testnet:sponsor-budget:test-sponsor');
+    assert.match(script, /HGET.*hash/);
+    assert.match(script, /HDEL.*hash/);
+    assert.deepEqual(args, [claim.hash, claim.txHash, claim.stroops, '']);
+    return Response.json({ result: calls === 1 ? 1 : 0 });
+  });
+  await release(claim);
+  await release(claim);
+  assert.equal(calls, 2);
+});
+
+test('a public mainnet reservation binds one account sequence to one outer hash', async () => {
+  const slot = 'seq:G' + 'A'.repeat(55) + ':101';
+  const reserve = createSponsorBudget(env, async (_url, init) => {
+    const [, script, , , ...args] = JSON.parse(String(init?.body));
+    assert.match(script, /priorSlot/);
+    assert.deepEqual(args, [claim.hash, claim.stroops, 1200, claim.txHash, slot]);
+    return Response.json({ result: 'reserved' });
+  });
+  assert.deepEqual(await reserve({ ...claim, slot }), { state: 'reserved' });
+  await assert.rejects(reserve({ ...claim, slot: 'used' }), /Invalid sponsor budget configuration/);
 });
 
 test('budget prefers the dedicated Redis connection and refuses a partial pair', async () => {

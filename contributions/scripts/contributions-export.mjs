@@ -4,8 +4,13 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chainDigestPattern, chainEvidenceScope, evidenceApiUrl, readEvidenceChain, readFocusEvidence } from '../src/lib/contributions/chain-evidence.mjs';
 import { contributionNetwork, parseContributionNetwork } from '../src/lib/contributions/network.ts';
+import { parseTime } from '../src/lib/contributions/kernel/time.js';
 
-export async function buildEvidencePackage({ origin, root, network, attendance = '', registeredFocusRoot = /** @type {string | null | undefined} */ (undefined), request = fetch }) {
+/** @typedef {{ maxFeeStroops: number; validFrom: string; expiresAt: string }} PolicyLimits */
+export async function buildEvidencePackage({
+  origin, root, network, attendance = '', registeredFocusRoot = /** @type {string | null | undefined} */ (undefined),
+  policyLimits = /** @type {PolicyLimits | undefined} */ (undefined), request = fetch,
+}) {
   const { horizon, explorer, id } = contributionNetwork(network);
   const get = url => request(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(15_000) });
   const read = path => get(evidenceApiUrl(origin, path, network));
@@ -16,7 +21,11 @@ export async function buildEvidencePackage({ origin, root, network, attendance =
     throw new Error('mainnet export cannot include rehearsal receipts');
   }
 
-  const transactions = await Promise.all(chain.entries.map(async ({ receipt, index, sponsor }) => {
+  const sponsor = chain.entries[0].sponsor;
+  const policy = network === 'testnet' && !attendance && policyLimits
+    ? { network: id, sponsor, maxFeeStroops: policyLimits.maxFeeStroops, validFrom: policyLimits.validFrom, expiresAt: policyLimits.expiresAt } : undefined;
+  if (policy && chain.entries.some(entry => entry.sponsor !== sponsor)) throw new Error('testnet transactions must have one sponsor');
+  const transactions = await Promise.all(chain.entries.map(async ({ receipt, index, sponsor, fee }) => {
     const response = await get(horizon + '/transactions/' + index.txHash);
     if (!response.ok) throw new Error('Horizon returned HTTP ' + response.status + ' for ' + index.txHash);
     const tx = await response.json();
@@ -26,6 +35,10 @@ export async function buildEvidencePackage({ origin, root, network, attendance =
       tx.source_account !== receipt.actor || tx.fee_account !== sponsor ||
       typeof tx.created_at !== 'string' || !Number.isFinite(Date.parse(tx.created_at))) {
       throw new Error('Horizon transaction does not match the verified index: ' + index.txHash);
+    }
+    if (policy && (BigInt(fee) <= 0n || BigInt(fee) > BigInt(policy.maxFeeStroops) ||
+      Date.parse(tx.created_at) < Date.parse(policy.validFrom) || Date.parse(tx.created_at) >= Date.parse(policy.expiresAt))) {
+      throw new Error('Horizon transaction is outside the testnet sponsor policy: ' + index.txHash);
     }
     return {
       digest: index.digest, network: id, txHash: tx.hash, ledger: tx.ledger, closedAt: tx.created_at,
@@ -38,10 +51,12 @@ export async function buildEvidencePackage({ origin, root, network, attendance =
       digest: index.digest, bytes, account: receipt.actor, statement: receipt.statement, comment: receipt.comment,
     })),
     transactions,
+    policy,
     index: {
       version: 1, root, network: id, ...(attendance && { purpose: 'focus-attendance' }),
-      receipts: chain.entries.map(({ receipt, index }) => ({
+      receipts: chain.entries.map(({ receipt, index, assignment }) => ({
         digest: index.digest, kind: receipt.kind, role: receipt.role, account: receipt.actor, prev: receipt.prev,
+        ...(assignment && { assignment }),
         ...(attendance && receipt.kind === 'ATTEST' && { chain: receipt.chain, subject: receipt.subject }),
         txHash: index.txHash, ledger: index.ledger, explorer: explorer + '/tx/' + index.txHash,
       })),
@@ -58,6 +73,7 @@ const readme = [
   "2. Compute the SHA-256 of each file in `receipts/` as stored. It must match the file's digest and the transaction's `MEMO_HASH`.",
   "3. Compare each receipt's `prev` with the preceding file's digest. The request has a null predecessor.",
   '4. Follow the explorer links to confirm the network and ledger. In `transactions.json`, the fee-bump XDR contains the actor’s signed transaction. Its outer hash is the ledger transaction hash, and its fee source is the sponsor.',
+  '5. If the first contribution has an `assignment`, verify its SEP-53 signature with the requester’s account over the JSON array `["vespi:contribution-assignment:v1:<network>", "<root>", "<contributor>"]` serialized without spaces.',
   '',
   'Each receipt contains the statement and comment exactly as signed. This package is published with the consent of both participants.',
   '',
@@ -91,7 +107,8 @@ async function writePackage(out, bundle, force) {
   });
   const saved = join(stage, 'previous');
   const next = join(stage, 'next');
-  const paths = ['receipts', 'transactions.json', 'index.json', 'README.md'];
+  const paths = ['receipts', 'transactions.json', 'index.json', 'README.md',
+    ...(bundle.index.purpose === 'focus-attendance' ? [] : ['policy.json'])];
   const moved = [];
   const installed = [];
   let preserveStage = false;
@@ -104,6 +121,7 @@ async function writePackage(out, bundle, force) {
     const json = (name, value) => writeFile(join(next, name + '.json'), JSON.stringify(value, null, 2) + '\n');
     await json('transactions', bundle.transactions);
     await json('index', bundle.index);
+    if (bundle.policy) await json('policy', bundle.policy);
     await writeFile(join(next, 'README.md'), bundle.index.purpose === 'focus-attendance' ? attendanceReadme : readme);
     for (const path of paths) {
       try {
@@ -112,6 +130,7 @@ async function writePackage(out, bundle, force) {
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
       }
+      if (path === 'policy.json' && !bundle.policy) continue;
       await rename(join(next, path), join(out, path));
       installed.push(path);
     }
@@ -134,19 +153,33 @@ async function main() {
     network: { type: 'string' }, chain: { type: 'string' }, attendance: { type: 'string' }, out: { type: 'string' },
     origin: { type: 'string', default: 'https://vespi.xyz' }, force: { type: 'boolean' },
     'public-text-reviewed': { type: 'boolean' },
+    'max-fee-stroops': { type: 'string' }, 'valid-from': { type: 'string' }, 'expires-at': { type: 'string' },
   } });
   const { chain: root, attendance, out, force } = values;
   if (!root || !chainDigestPattern.test(root) || (attendance !== undefined && !chainDigestPattern.test(attendance)) || !out || !values.network) {
     throw new Error('usage: --network mainnet|testnet --chain <request-digest> [--attendance <attestation-digest>] --out <directory> [--origin <url>] [--force] [--public-text-reviewed]');
   }
   const network = parseContributionNetwork(values.network);
+  let policyLimits;
+  if (network === 'testnet' && !attendance) {
+    const { 'max-fee-stroops': cap, 'valid-from': validFrom, 'expires-at': expiresAt } = values;
+    const maxFeeStroops = Number(cap);
+    const start = parseTime(validFrom);
+    const end = parseTime(expiresAt);
+    const utc = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/;
+    if (!cap || !/^\d+$/.test(cap) || !Number.isSafeInteger(maxFeeStroops) || maxFeeStroops <= 0 ||
+      !validFrom || !expiresAt || !utc.test(validFrom) || !utc.test(expiresAt) || start === null || end === null || start >= end) {
+      throw new Error('testnet chain export requires --max-fee-stroops <positive integer> --valid-from <UTC ISO time> --expires-at <later UTC ISO time>');
+    }
+    policyLimits = { maxFeeStroops, validFrom, expiresAt };
+  }
   const origin = new URL(values.origin);
   if (!['https:', 'http:'].includes(origin.protocol) || origin.username || origin.password ||
     origin.pathname !== '/' || origin.search || origin.hash) throw new Error('--origin must be an HTTP(S) origin');
   const destination = resolve(out);
   if (dirname(destination) === destination) throw new Error('--out must name a package directory');
   await checkOutput(destination, force);
-  const bundle = await buildEvidencePackage({ origin, root, network, attendance });
+  const bundle = await buildEvidencePackage({ origin, root, network, attendance, policyLimits });
   for (const { account, statement, comment } of bundle.receipts) console.log(JSON.stringify({ account, statement, comment }));
   if (!values['public-text-reviewed']) {
     throw new Error(attendance

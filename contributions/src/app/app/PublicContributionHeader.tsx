@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import AppBrand from './AppBrand';
+import NetworkBadge from './NetworkBadge';
 import ThemeSwitch from '@/components/ThemeSwitch';
 import type { Lang } from '@/lib/i18n';
 import { withContributionNetwork } from './client';
@@ -12,6 +13,7 @@ export default function PublicContributionHeader({ lang, network, children }: {
   const es = lang === 'es';
   return <header className="mobile-top">
     <AppBrand />
+    <NetworkBadge lang={lang} network={network} />
     <div className="mobile-settings">
       {children}
       <ThemeSwitch lang={lang} />

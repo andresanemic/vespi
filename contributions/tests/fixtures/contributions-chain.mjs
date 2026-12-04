@@ -9,8 +9,9 @@ export const unavailableRequestText = 'Unavailable fixture. ';
 export const fixtureRepository = 'https://example.invalid/chain-evidence';
 
 export function chainFixture(network, {
-  revision = false, wrongMemo = false, unsigned = false, requestText = 'ADA FIXTURE. ',
-  thirdPartyAccept = false, thirdPartyRevision = false, foreignSubject = false,
+  revision = false, wrongMemo = false, unsigned = false, requestText = 'ADA FIXTURE. ', contributionText = privateText[0],
+  requestStatement = requestText + privateText[0], acceptanceStatement = privateText[0], comment = privateText[1] + ' #' + privateText[2],
+  thirdPartyAccept = false, thirdPartyRevision = false, foreignSubject = false, differentSponsorAt = -1,
 } = {}) {
   const passphrase = network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
   const networkId = network === 'mainnet' ? 'stellar:pubnet' : 'stellar:testnet';
@@ -20,8 +21,8 @@ export function chainFixture(network, {
     const receipt = {
       kind, role: kind === 'CONTRIBUTE' ? 'contributor' : 'requester', actor,
       chain: root, prev: previous, subject,
-      statement: (kind === 'REQUEST' ? requestText : '') + privateText[0],
-      comment: privateText[1] + ' #' + privateText[2], evidence: null,
+      statement: kind === 'REQUEST' ? requestStatement : kind === 'CONTRIBUTE' ? contributionText : acceptanceStatement,
+      comment, evidence: null,
       createdAt: new Date(Date.parse(createdAt) + number * 60_000).toISOString(),
     };
     const digest = contributionDigest(receipt);
@@ -31,15 +32,16 @@ export function chainFixture(network, {
       .addOperation(Operation.bumpSequence({ bumpTo: String(number + 2) }))
       .setTimebounds(0, 1_800_000_000).build();
     if (!(unsigned && number === 1)) tx.sign(signer);
-    const envelope = TransactionBuilder.buildFeeBumpTransaction(sponsor, BASE_FEE, tx, passphrase);
-    envelope.sign(sponsor);
+    const feePayer = number === differentSponsorAt ? channel : sponsor;
+    const envelope = TransactionBuilder.buildFeeBumpTransaction(feePayer, BASE_FEE, tx, passphrase);
+    envelope.sign(feePayer);
     const txHash = envelope.hash().toString('hex');
     const envelopeXdr = envelope.toXDR();
     return {
       bytes: canonicalBytes(receipt), receipt,
       index: { version: 1, digest, network: networkId, txHash, ledger, envelopeXdr, rehearsal: false },
       horizon: { hash: txHash, ledger, envelope_xdr: envelopeXdr, successful: true,
-        source_account: actor, fee_account: sponsor.publicKey(), created_at: receipt.createdAt },
+        source_account: actor, fee_account: feePayer.publicKey(), created_at: receipt.createdAt },
     };
   };
   const request = create('REQUEST', requester, null, null, null, 0);

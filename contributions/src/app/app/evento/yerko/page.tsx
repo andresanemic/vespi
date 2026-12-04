@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import AppBrand from '../../AppBrand';
 import AppFooter from '../../AppFooter';
@@ -7,8 +8,11 @@ import { createReceiptRegistry } from '@/lib/contributions/receipt-registry';
 import { readYerkoSettings, yerkoSlides, yerkoSlidesReference } from '@/lib/contributions/yerko-event';
 import { yerkoSpeaker, yerkoTitle } from './event';
 import '../../mobile.css';
+import '../../shell/shell.css';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = { alternates: { canonical: '/app/evento/yerko' } };
 
 async function speakerDelivery() {
   const settings = readYerkoSettings(process.env);
@@ -34,7 +38,7 @@ async function speakerDelivery() {
 export default async function YerkoEventPage({ searchParams }: { searchParams: Promise<{ lang?: string }> }) {
   const en = (await searchParams).lang === 'en';
   const status: { digest?: string; closed?: boolean; unavailable?: boolean } = await speakerDelivery();
-  return <main className="mobile-contributions event-page" lang={en ? 'en' : 'es'}>
+  return <main className="mobile-contributions event-page v-ingreso v-satelite" lang={en ? 'en' : 'es'}>
     <header className="mobile-top">
       <AppBrand />
       <div className="mobile-settings">

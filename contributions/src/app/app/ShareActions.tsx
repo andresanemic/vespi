@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Lang } from '@/lib/i18n';
+import ShareQr from './ShareQr';
+import { useFeedback } from './shell/Feedback';
 
 const copy = {
   es: { other: 'WhatsApp', copy: 'Copiar enlace', copied: 'Enlace copiado', manual: 'Selecciona y copia este enlace.', url: 'Enlace para compartir',
@@ -10,10 +12,12 @@ const copy = {
     account: 'Copy account', accountCopied: 'Account copied', accountManual: 'Select and copy this account.', accountValue: 'Account to share' },
 };
 
-export default function ShareActions({ lang, url, account, label, message }: { lang: Lang; label: string; message: string } &
+export default function ShareActions({ lang, url, account, label, message, primary = false, copiedMessage }: { lang: Lang; label: string; message: string; primary?: boolean; copiedMessage?: string } &
   ({ url: string; account?: never } | { account: string; url?: never })) {
   const t = copy[lang];
+  const notify = useFeedback();
   const [status, setStatus] = useState<'copied' | 'manual'>();
+  const [showQr, setShowQr] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const manual = status === 'manual';
 
@@ -22,11 +26,13 @@ export default function ShareActions({ lang, url, account, label, message }: { l
   }, [manual]);
 
   const value = account ?? url;
+  const copiedFeedback = account ? t.accountCopied : copiedMessage ?? t.copied;
 
   async function copyValue() {
     try {
       await navigator.clipboard.writeText(value);
       setStatus('copied');
+      notify?.(copiedFeedback);
     } catch {
       setStatus('manual');
     }
@@ -47,13 +53,17 @@ export default function ShareActions({ lang, url, account, label, message }: { l
 
   const whatsapp = new URL('https://wa.me/');
   whatsapp.searchParams.set('text', message + '\n' + value);
-  return <div className="mobile-actions share-actions">
-    <button className="mobile-action" type="button" onClick={share}>{label}</button>
-    <div className="share-actions-options">
+  return <div className="share-actions">
+    <div className="share-actions-options" data-primary={primary || undefined}>
+      <button className={primary ? "mobile-action" : "mobile-secondary"} type="button" onClick={share}>{label}</button>
       <a className="mobile-secondary" href={whatsapp.toString()} target="_blank" rel="noopener noreferrer">{t.other}</a>
       <button className="mobile-secondary" type="button" onClick={copyValue}>{account ? t.account : t.copy}</button>
+    {url &&
+      <button className="mobile-secondary" type="button" aria-expanded={showQr} onClick={() => setShowQr(!showQr)}>{showQr ? (lang === 'es' ? 'Ocultar QR' : 'Hide QR') : (lang === 'es' ? 'Mostrar QR' : 'Show QR')}</button>
+    }
     </div>
-    {manual && <input ref={field} aria-label={account ? t.accountValue : t.url} value={value} readOnly onFocus={event => event.target.select()} />}
-    {status && <p className="mobile-note" role="status">{account ? (manual ? t.accountManual : t.accountCopied) : t[status]}</p>}
+    {url && showQr && <ShareQr key={url} url={url} lang={lang} />}
+    {manual && <input ref={field} className="share-actions-fallback" aria-label={account ? t.accountValue : t.url} value={value} readOnly onFocus={event => event.target.select()} />}
+    {status && (manual || !notify) && <p className="mobile-note" role="status">{manual ? (account ? t.accountManual : t.manual) : copiedFeedback}</p>}
   </div>;
 }

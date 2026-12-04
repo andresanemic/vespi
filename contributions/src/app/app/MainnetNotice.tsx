@@ -1,9 +1,10 @@
+import ContributionText from './ContributionText';
 import Link from 'next/link';
 import type { Lang } from '@/lib/i18n';
 
 const copy = {
   es: {
-    warning: 'Esto queda en Stellar mainnet de forma permanente y se publica con su recibo.',
+    warning: 'Esto queda en Stellar Mainnet de forma pública y permanente, con su recibo. Vespi patrocina el coste de publicación; este registro no transfiere dinero.',
     passkey: 'La misma passkey abre tu cuenta en ambas redes. Sin la passkey no hay recuperación.',
     setup: 'Si activas tu cuenta por primera vez en mainnet, su dirección también quedará pública.',
     assignment: 'La autorización de entrega se comparte con la invitación. Este es el texto público de la solicitud.',
@@ -14,7 +15,7 @@ const copy = {
     'mainnet-not-supported': 'Este paso solo está disponible en testnet.',
   },
   en: {
-    warning: 'This stays on Stellar mainnet permanently and is published with its receipt.',
+    warning: 'This stays on Stellar Mainnet publicly and permanently, with its receipt. Vespi sponsors publication costs; this record does not transfer money.',
     passkey: 'The same passkey opens your account on both networks. There is no recovery without it.',
     setup: 'If you activate your account on mainnet for the first time, its address will also become public.',
     assignment: 'The delivery authorization is shared with the invitation. This is the public request text.',
@@ -48,28 +49,29 @@ export function MainnetFailure({ lang, reason, showTestnet = true }: { lang: Lan
   </>;
 }
 
-export default function MainnetNotice({ lang, actor, statement, comment, assignment, previewFirst }: {
+export default function MainnetNotice({ lang, actor, statement, comment, assignment, previewFirst, wallet }: {
   lang: Lang;
   actor: string;
   statement: string;
   comment?: string | null;
   assignment?: boolean;
   previewFirst?: boolean;
+  wallet?: boolean;
 }) {
   const t = copy[lang];
   const preview = <>
-    <blockquote>{statement}</blockquote>
-    {comment && <p className="mobile-public-comment">{comment}</p>}
+    <ContributionText lang={lang} text={statement} />
+    {comment && <ContributionText lang={lang} as="p" className="mobile-public-comment" text={comment} />}
   </>;
   return <>
     {previewFirst && preview}
     <div className="mobile-mainnet-notice">
       <p><strong>{t.warning}</strong></p>
       <p>{t.account} <code>{actor}</code></p>
-      {assignment && <p>{t.assignment}</p>}
+      {assignment && !wallet && <p>{t.assignment}</p>}
       {!previewFirst && preview}
-      <PasskeyNetworkNote lang={lang} />
-      {!assignment && <p className="mobile-note">{t.setup}</p>}
+      {!wallet && <PasskeyNetworkNote lang={lang} />}
+      {!wallet && !assignment && <p className="mobile-note">{t.setup}</p>}
     </div>
   </>;
 }

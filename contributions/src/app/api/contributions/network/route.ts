@@ -1,5 +1,6 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { readContributionNetwork } from '@/lib/contributions/network-request';
+import { accountAllowed } from '@/lib/contributions/sponsor-policy';
 import { createRateLimiter } from '@/lib/contributions/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,7 @@ export function GET(request: Request) {
   let mainnet = false;
   if (account && !extra.length && StrKey.isValidEd25519PublicKey(account)) {
     const selected = readContributionNetwork(new Request(url));
-    mainnet = selected.ok && selected.allowlist?.has(account) === true;
+    mainnet = selected.ok && accountAllowed(selected.allowlist, account);
   }
   return Response.json({ mainnet }, { headers: { 'Cache-Control': 'no-store' } });
 }

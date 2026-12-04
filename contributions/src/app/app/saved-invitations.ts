@@ -1,5 +1,6 @@
 import { contributionLink } from './client';
 import { DEFAULT_NETWORK } from '@/lib/contributions/network';
+import { assignmentAuthorization } from '@/lib/contributions/contribution-assignment';
 
 export type SavedInvitation = { root: string; recipient: string; name: string; proof: string; mutual?: string; incoming?: boolean };
 
@@ -9,7 +10,7 @@ export function readInvitations(account: string, network = DEFAULT_NETWORK): Sav
   try {
     const entries: unknown = JSON.parse(localStorage.getItem(invitationKey(account, network)) ?? '[]');
     return Array.isArray(entries) ? entries.filter((entry): entry is SavedInvitation => entry && digestPattern.test(entry.root) &&
-      /^[a-f0-9]{128}$/.test(entry.proof) && /^G[A-Z2-7]{55}$/.test(entry.recipient) &&
+      assignmentAuthorization(entry.proof) && ((entry.recipient === '' && !entry.incoming && assignmentAuthorization(entry.proof)?.mode === 'open') || /^G[A-Z2-7]{55}$/.test(entry.recipient)) &&
       typeof entry.name === 'string' && (!entry.mutual || digestPattern.test(entry.mutual))) : [];
   } catch { return []; }
 }
@@ -20,12 +21,12 @@ const invitationKey = (account: string, network = DEFAULT_NETWORK) =>
 export function rememberInvitation(account: string, invitation: SavedInvitation, network = DEFAULT_NETWORK) {
   try {
     localStorage.setItem(invitationKey(account, network), JSON.stringify([invitation, ...readInvitations(account, network)
-      .filter(previous => previous.root !== invitation.root)]));
+      .filter(previous => previous.root !== invitation.root || (previous.recipient === '') !== (invitation.recipient === ''))]));
   } catch {}
 }
 
 export function invitationPath(invitation: SavedInvitation, network = DEFAULT_NETWORK) {
-  return contributionLink('continue', invitation.root, invitation.mutual, network) + '&permiso=entrega#assignment=' + invitation.proof;
+  return contributionLink('continue', invitation.root, invitation.mutual, network) + '&permiso=entrega#assignment=' + encodeURIComponent(invitation.proof);
 }
 
 const mutualKey = (account: string, root: string, network = DEFAULT_NETWORK) =>

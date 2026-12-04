@@ -1,5 +1,10 @@
 html:has(#meridian-reference) { scrollbar-gutter: auto; }
 
+#contributions-app a:hover,
+#contributions-app a:hover * {
+  text-decoration-line: none;
+}
+
 @media (max-width: 900px) {
   html:has(#contributions-app),
   body:has(#contributions-app) {
@@ -10,6 +15,37 @@ html:has(#meridian-reference) { scrollbar-gutter: auto; }
   #contributions-app {
     max-inline-size: 100%;
     overflow-x: clip;
-    touch-action: pan-y pinch-zoom;
   }
+}
+
+/* Keep keyboard focus in Vespi's palette, including native dialogs. */
+#contributions-app :focus-visible:not(.mobile-composer-field > textarea) { outline: 2px solid var(--system, #007787); outline-offset: 3px; }
+#contributions-app :focus:not(:focus-visible) { outline: none; }
+html[data-vespi-composer-input="pointer"] #contributions-app .mobile-composer :is(input,textarea,summary):focus { outline: none; box-shadow: none; }
+#contributions-app :is(h1,h2)[tabindex="-1"]:focus { outline: none; }
+html:has(#contributions-app), body:has(#contributions-app) { background-color: var(--panel); }
+
+/* App controls share one decoration rule, including the embedded registration flow. */
+#contributions-app :is(a,button,summary),
+#contributions-app :is(a,button,summary) * { text-decoration-line: none; }
+
+/* Keep native text selection and the mobile copy/paste menu across the app. */
+#contributions-app {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#contributions-app :is(.v-contribution-text, .v-contribution-link) { overflow-wrap: anywhere; }
+#contributions-app .v-contribution-link,
+#contributions-app .v-contribution-link:hover {
+  color: var(--system, #007787);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+/* The desktop's transparent selection must not affect Contributions. */
+#contributions-app::selection,
+#contributions-app *::selection {
+  background-color: Highlight;
+  color: HighlightText;
 }

@@ -23,7 +23,7 @@ const copy = {
     embedded: 'Abre esta página en Safari o Chrome para entrar con tu cuenta.',
     refresh: 'Consultar respuestas', download: 'Descargar CSV', exit: 'Cerrar acceso', back: 'Ir a Contributions',
     empty: 'Todavía no hay respuestas para este grupo.', count: (n: number) => n === 1 ? '1 respuesta' : n + ' respuestas',
-    identity: 'Cuenta', usefulness: 'Utilidad', building: 'Está construyendo un proyecto', project: 'Proyecto',
+    identity: 'Cuenta', usefulness: 'Utilidad', building: 'Está construyendo un proyecto', project: 'Proyecto', noAnswer: 'Sin respuesta',
     ambassador: 'Interés en ser embajador', topic: 'Próximo tema', email: 'Correo', yes: 'Sí', no: 'No',
   },
   en: {
@@ -36,7 +36,7 @@ const copy = {
     embedded: 'Open this page in Safari or Chrome to sign in with your account.',
     refresh: 'Load responses', download: 'Download CSV', exit: 'Close access', back: 'Go to Contributions',
     empty: 'There are no responses for this group yet.', count: (n: number) => n === 1 ? '1 response' : n + ' responses',
-    identity: 'Account', usefulness: 'Usefulness', building: 'Building a project', project: 'Project',
+    identity: 'Account', usefulness: 'Usefulness', building: 'Building a project', project: 'Project', noAnswer: 'No answer',
     ambassador: 'Ambassador interest', topic: 'Next topic', email: 'Email', yes: 'Yes', no: 'No',
   },
 };
@@ -142,12 +142,12 @@ export default function TeamSurvey() {
   }
 
   return (
-    <main className="mobile-contributions" lang={lang}>
+    <main className="mobile-contributions v-ingreso v-satelite" lang={lang}>
       <header className="mobile-top">
         <Link className="mobile-brand" href="/app" onNavigate={closeAccess}><BeeMark size={30} /> Vespi Contributions</Link>
         <div className="mobile-settings">
-          <button type="button" onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
-            aria-label={lang === 'es' ? 'Read in English' : 'Leer en español'}>{lang === 'es' ? 'EN' : 'ES'}</button>
+          <select aria-label={lang === 'es' ? 'Idioma' : 'Language'} value={lang} onChange={event => { if (event.target.value !== lang) setLang(event.target.value === 'es' ? 'es' : 'en'); }}>
+            <option value="es" lang="es">ES</option><option value="en" lang="en">EN</option></select>
           <ThemeSwitch lang={lang} />
         </div>
       </header>
@@ -188,10 +188,10 @@ export default function TeamSurvey() {
                   <dl>
                     <dt>{t.usefulness}</dt><dd>{answer.usefulness}/5</dd>
                     <dt>{t.building}</dt><dd>{answer.building ? t.yes : t.no}</dd>
-                    <dt>{t.project}</dt><dd dir="auto">{answer.project || '—'}</dd>
+                    <dt>{t.project}</dt><dd dir="auto">{answer.project || t.noAnswer}</dd>
                     <dt>{t.ambassador}</dt><dd>{answer.ambassadorInterest ? t.yes : t.no}</dd>
-                    <dt>{t.topic}</dt><dd dir="auto">{answer.nextTopic || '—'}</dd>
-                    <dt>{t.email}</dt><dd dir="auto">{answer.email ?? '—'}</dd>
+                    <dt>{t.topic}</dt><dd dir="auto">{answer.nextTopic || t.noAnswer}</dd>
+                    <dt>{t.email}</dt><dd dir="auto">{answer.email ?? t.noAnswer}</dd>
                   </dl>
                 </li>
               ))}

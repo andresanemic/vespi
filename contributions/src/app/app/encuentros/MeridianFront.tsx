@@ -1,15 +1,20 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createMeridianBackend, readMeridianEntry, type MeridianEntry } from './meridian-backend';
 import { mobileIdentityChanged, mobilePageRestored } from '../mobile-identity';
 import { mountMeridian } from './meridian-templates';
 import { setVespiTheme } from '@/components/ThemeSwitch';
 import type { ContributionNetwork } from '@/lib/contributions/network';
+import AppShell from '../shell/AppShell';
+import { MobileNetworkControl } from '../MobileFlowControls';
 import '../app-brand.css';
 import './meridian-entry.css';
 
 export default function MeridianFront({ entry, network }: { entry: MeridianEntry; network: ContributionNetwork }) {
+  const [frame, setFrame] = useState<{ locale: 'es' | 'en'; modal: boolean; eligible: boolean; name: string | null; locked: string } | null>(null);
+  const actions = useRef<ReturnType<typeof mountMeridian> | null>(null);
+  const onLanguage = useCallback(() => actions.current?.changeLanguage?.(), []);
   const host = useRef<HTMLDivElement>(null);
   const playedEntrance = useRef(false);
   useEffect(() => {
@@ -35,7 +40,9 @@ export default function MeridianFront({ entry, network }: { entry: MeridianEntry
     surface.id = 'app';
     root.append(surface);
     const backend = createMeridianBackend(network);
-    const { update, dispose } = mountMeridian(root, backend, entry, setVespiTheme, network);
+    const controller = mountMeridian(root, backend, entry, setVespiTheme, network, setFrame);
+    actions.current = controller;
+    const { update, dispose } = controller;
     style.onload = () => {
       root.hidden = false;
       element.dataset.ready = 'true';
@@ -59,6 +66,7 @@ export default function MeridianFront({ entry, network }: { entry: MeridianEntry
     addEventListener('storage', otherTab);
     addEventListener('pageshow', mobilePageRestored);
     return () => {
+      actions.current = null;
       dispose();
       removeEventListener('popstate', back);
       removeEventListener('hashchange', changeInvitation);
@@ -72,12 +80,19 @@ export default function MeridianFront({ entry, network }: { entry: MeridianEntry
     };
   }, [entry, network]);
 
-  return <>
+  const lang = frame?.locale ?? 'es';
+  return <AppShell enabled={!!frame} context={{ lang, network }} modalOpen={frame?.modal} onLanguage={onLanguage}
+    controls={<MobileNetworkControl lang={lang} network={network} locked={frame?.locked}
+      choose={frame?.eligible ? next => actions.current?.chooseNetwork?.(next) : undefined} />}
+    preferences={<div className="v-opciones-cuenta">
+      <button type="button" aria-label={frame?.name ? (lang === 'es' ? 'Mi cuenta' : 'My account') : undefined} onClick={() => actions.current?.openAccount?.(frame?.name ? 'account' : 'login')}>{frame?.name ?? (lang === 'es' ? 'Iniciar sesión' : 'Sign in')}</button>
+      {!frame?.name && network === 'testnet' && <button type="button" onClick={() => actions.current?.openAccount?.('register')}>{lang === 'es' ? 'Crear cuenta' : 'Create account'}</button>}
+    </div>}>
     <link rel="preload" as="style" href="/meridian-front.css" />
     <div id="meridian-reference" ref={host} />
     <div className="meridian-entry" aria-hidden="true">
-      <span className="contributions-wordmark"><span>Contributions</span></span>
+      <span className="contributions-wordmark"></span>
     </div>
     <button className="meridian-entry-retry" onClick={() => location.reload()}>Volver a cargar / Reload</button>
-  </>;
+  </AppShell>;
 }

@@ -1,3 +1,4 @@
+import { chooseLanguage } from './fixtures/choose-language.mjs';
 // node --import ./src/lib/contributions/test-imports.mjs tests/contributions-record-mobile.mjs
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -61,9 +62,12 @@ export async function runRecordMobile({ origin, phone, register, copy, signOut, 
     });
   }
 
+  // Rediseño week 4: encounters left the app, so `/app` no longer opens their home. The record flow
+  // still opens from its old links; «Cómo funciona» leads back to the encounter home it always had.
   async function showHome(participant, network) {
     participant.expectNetwork(network);
-    await participant.page.goto(origin + '/app?lang=es&network=' + network);
+    await participant.page.goto(origin + '/app?vista=como&lang=es&network=' + network);
+    await participant.page.getByRole('button', { name: '← Volver al inicio' }).click();
   }
 
   async function signIn(participant) {
@@ -126,7 +130,7 @@ export async function runRecordMobile({ origin, phone, register, copy, signOut, 
       await button(restart, 'Seguir editando').click();
       await expect(field).not.toHaveValue('');
       await button(a, 'Empezar de nuevo').click();
-      await button(restart, 'Borrar borrador').click();
+      await button(restart, 'Descartar aporte').click();
       await expect(button(a, 'Ayudé a alguien')).toBeVisible();
       assert.equal(await a.evaluate(account => localStorage.getItem('vespi-contributions:draft:' + account + ':testnet:record'),
         author.account()), null);
@@ -178,7 +182,7 @@ export async function runRecordMobile({ origin, phone, register, copy, signOut, 
         await a.getByRole('button', { name: 'Invitada ' + guest.account() }).click();
       }
       await button(a, 'Continuar').click();
-      const review = heading(a, 'Revisa tu aporte');
+      const review = heading(a, 'Revisa el aporte que recibiste');
       await expect(review).toBeVisible();
       await expect(a.getByText(consent, { exact: true })).toBeVisible();
       if (mainnet) await expect(a.getByText(permanence, { exact: true })).toBeVisible();
@@ -189,13 +193,17 @@ export async function runRecordMobile({ origin, phone, register, copy, signOut, 
       if (variant === 'gave') {
         await photograph(a, mainnet ? '06-revisar-mainnet' : '05-revisar-testnet');
         await a.setViewportSize({ width: 375, height: 629 });
-        await button(a, 'Read in English').click();
-        await expect(heading(a, 'Review your contribution')).toBeVisible();
+        await chooseLanguage(a, 'en');
+        await expect(heading(a, 'Review the contribution you received')).toBeVisible();
         await expect(a.getByText('When you both sign, this text and your names will be public on your profiles. Do not name anyone else without their permission.', { exact: true })).toBeVisible();
+        await a.locator('.v-preferencias > summary').click();
         await button(a, 'Switch to dark theme').click();
+        await a.locator('.v-preferencias > summary').click();
         await audit(a, network + ' revisión en inglés y oscuro', { full: true });
+        await a.locator('.v-preferencias > summary').click();
         await button(a, 'Switch to light theme').click();
-        await button(a, 'Leer en español').click();
+        await a.locator('.v-preferencias > summary').click();
+        await chooseLanguage(a, 'es');
       }
       await a.reload();
       await expect(review).toBeVisible();
@@ -211,11 +219,12 @@ export async function runRecordMobile({ origin, phone, register, copy, signOut, 
       assert.equal(stored(network, id).draft.contributions[0].from, received ? 'b' : 'a');
       await hidden(id, text);
       if (testScreens) {
+        // «Mis aportes» lists signed contributions only; encounter records stay out of it.
         const dashboard = path('/app', network) + '&vista=aportes';
-        for (const [page, group] of [[a, 'Esperas a otra persona'], [b, 'Te toca firmar']]) {
+        for (const page of [a, b]) {
           await page.goto(dashboard);
-          await expect(page.getByRole('heading', { name: group, exact: true })).toBeVisible();
-          await expect(page.getByText(text, { exact: true })).toBeVisible();
+          await expect(page.getByRole('heading', { name: 'Mis aportes', exact: true })).toBeVisible();
+          await expect(page.getByText(text, { exact: true })).toHaveCount(0);
         }
       }
 
@@ -366,8 +375,8 @@ export async function runRecordMobile({ origin, phone, register, copy, signOut, 
       }
       if (testScreens) {
         await a.goto(path('/app', network) + '&vista=aportes');
-        await expect(a.getByRole('heading', { name: 'Listos', exact: true })).toBeVisible();
-        await expect(a.getByText(text, { exact: true })).toBeVisible();
+        await expect(a.getByRole('heading', { name: 'Mis aportes', exact: true })).toBeVisible();
+        await expect(a.getByText(text, { exact: true })).toHaveCount(0);
         await anonymous.page.goto(profile(author.account()));
         await expect(anonymous.page.getByText('Ayudó a Invitada', { exact: true })).toBeVisible();
         await photograph(anonymous.page, '09-perfil');

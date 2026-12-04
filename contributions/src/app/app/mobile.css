@@ -36,18 +36,22 @@ html[data-theme="light"] .mobile-contributions { --app-garden: url('/wallpapers/
   border-radius: 11px;
   background: var(--bg);
 }
-.mobile-settings :is(button,a) {
+.mobile-settings :is(button,a,select) {
   display: inline-grid;
   place-items: center;
   min-width: 44px;
   min-height: 44px;
   border: 0;
   border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
   background: transparent;
 }
-.mobile-settings :is(button,a):hover { background: var(--raised); }
+.mobile-settings :is(button,a,select):hover { background: var(--raised); }
 .mobile-settings .theme-switch { padding: 0; }
 .mobile-settings .theme-switch span { display: none; }
+.mobile-top .mobile-network { margin-inline-start: auto; }
+.mobile-top .mobile-ledger { margin-inline-start: auto; padding: .55rem .7rem; border: 1px solid var(--line-hover); border-radius: .6rem; background: var(--bg); border-bottom-width: 1px; }
 .mobile-sheet {
   overflow-wrap: anywhere;
   border: 1px solid var(--line);
@@ -114,15 +118,15 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
   justify-items: start;
   gap: .9rem;
   padding: clamp(1.15rem, 5vw, 2.25rem);
-  animation: mobile-sheet-in 220ms ease-out both;
+
 }
-@keyframes mobile-sheet-in { from { opacity: 0; transform: translateY(5px); } }
+
 .mobile-content h1 {
   font: 650 clamp(2.2rem, 9vw, 3.75rem)/1.02 var(--display);
   letter-spacing: -.045em;
   text-wrap: balance;
 }
-.mobile-content :is(h1, h2)[tabindex="-1"]:focus { outline: none; }
+.mobile-content :is(h1, h2)[tabindex="-1"]:focus:not(:focus-visible) { outline: 0; }
 /* Reviewing has its own title: the page title stays for assistive technology only. */
 .mobile-content:has(.chain-review) > h1 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .mobile-content h2.chain-review { font-family: var(--serif, Georgia, serif); font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
@@ -141,7 +145,7 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
 }
 .mobile-actions textarea { resize: vertical; }
 .mobile-actions .mobile-action { margin-top: .4rem; }
-.mobile-action, .mobile-secondary, .mobile-text-action {
+.mobile-action, .mobile-text-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -155,10 +159,95 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
 }
 .mobile-action { background: var(--action); color: var(--action-ink); border: 1px solid var(--action); }
 .mobile-action:hover { background: color-mix(in srgb, var(--action) 87%, white); text-decoration: none; }
-.mobile-secondary { border: 1px solid color-mix(in srgb, var(--ink) 48%, var(--line)); background: var(--panel); }
 .mobile-text-action { border: 0; background: transparent; text-decoration: underline; text-underline-offset: .2em; }
-.mobile-secondary:hover, .mobile-text-action:hover, .mobile-settings > button:first-child:hover { background: var(--raised); }
+.mobile-text-action:hover, .mobile-settings > button:first-child:hover { background: var(--raised); }
 .mobile-note { color: var(--muted); font-size: .95rem; }
+.v-signing-progress {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.v-signing-progress:empty {
+  /* Keep the live region mounted for the first announcement without reserving a row. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.v-signing-spinner {
+  flex: 0 0 auto;
+  width: 1em;
+  height: 1em;
+  color: var(--system);
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .v-signing-spinner { animation: v-signing-spin .9s linear infinite; }
+  @keyframes v-signing-spin { to { transform: rotate(1turn); } }
+}
+.mobile-passkey-choice { font-weight: 600; }
+.mobile-wallet-entry { display: grid; gap: .4rem; width: 100%; }
+.mobile-wallet-entry .mobile-note { margin: 0; }
+.mobile-wallet-option {
+  width: 100%;
+}
+.mobile-wallet-connect {
+  display: grid;
+  grid-template-columns: 36px minmax(0,1fr) 18px;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 76px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-hover);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.mobile-wallet-connect img { border-radius: 9px; }
+.mobile-wallet-label { display: grid; gap: 3px; }
+.mobile-wallet-label strong { font-size: .9375rem; font-weight: 650; }
+.mobile-wallet-label > span { color: var(--muted); font-size: .8125rem; line-height: 1.45; }
+.mobile-wallet-connect > svg { color: var(--muted); }
+.mobile-wallet-connect:hover { border-color: var(--system); background: var(--raised); }
+.mobile-wallet-connect:focus-visible { outline: 2px solid var(--system); outline-offset: 3px; }
+.mobile-wallet-connect:disabled { cursor: wait; opacity: .6; }
+.mobile-wallet-entry:has(> .mobile-wallet-option) { gap: 12px; }
+.mobile-wallet-session {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .15rem .5rem;
+  padding: .25rem clamp(1.15rem, 5vw, 2.25rem);
+  border-bottom: 1px solid var(--line);
+  border-radius: 13px 13px 0 0;
+  background: var(--raised);
+  font-size: .88rem;
+}
+.mobile-wallet-session > div { flex: 1 1 9.5rem; padding-block: .4rem; overflow-wrap: anywhere; }
+.mobile-wallet-session span { color: var(--muted); }
+.mobile-wallet-session button { width: auto; min-height: 44px; padding-inline: .4rem; }
+.mobile-wallet-review {
+  width: 100%;
+  padding: .7rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: .3rem;
+  background: var(--bg);
+}
+.mobile-wallet-review p { margin: 0 0 .35rem; font-weight: 600; }
+.mobile-wallet-review code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; }
 .mobile-message { border-inline-start: .18rem solid var(--error); padding-inline-start: .75rem; }
 .mobile-content blockquote {
   width: 100%;
@@ -229,6 +318,13 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
 }
 .mobile-footer a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; text-decoration: underline; text-underline-offset: .2em; }
 .mobile-footer :is(.footer-site,.footer-social) { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.mobile-footer { font-family: var(--body); font-size: .8rem; gap: 8px 16px; }
+.mobile-footer a { white-space: nowrap; text-decoration: none; }
+.mobile-footer a:hover { color: var(--ink); text-decoration: underline; }
+@media (min-width: 1200px) {
+  .v-ingreso .mobile-footer { width: min(calc(100% - 48px), 46rem); flex-wrap: nowrap; align-items: center; }
+  .v-ingreso .mobile-footer :is(.footer-site,.footer-social) { flex-wrap: nowrap; gap: 12px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .mobile-content { animation: none; }
   .mobile-contributions button, .mobile-contributions a { transition: none; }
@@ -294,8 +390,6 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
 .mobile-compact { background: var(--bg); }
 .mobile-composing .mobile-content { gap: 1rem; padding: 1.25rem; line-height: 1.5; }
 .mobile-composing .mobile-content h1 { font-size: clamp(1.9rem, 8.8vw, 3rem); text-wrap: initial; }
-.mobile-composing .mobile-network { padding: .15rem 1.25rem 0; }
-.mobile-composing .mobile-network + .mobile-content { padding-top: 0; }
 .mobile-composer.mobile-actions { gap: .85rem; }
 .mobile-composer-field {
   min-width: 0;
@@ -304,7 +398,9 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
   border-radius: .9rem;
   background: var(--bg);
 }
-.mobile-composer-field:has(textarea:focus-visible) { outline: 2px solid var(--system); outline-offset: 2px; }
+/* The composer owns the ring so the text area and voice control read as one field. */
+html:not([data-vespi-composer-input="pointer"]) .mobile-composer-field:has(> textarea:focus-visible) { outline: 2px solid var(--system); outline-offset: -1px; }
+.mobile-composer-field > textarea:focus { outline: none; box-shadow: none; }
 .mobile-composer-field textarea {
   display: block;
   height: auto;
@@ -316,7 +412,6 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
   font-size: 17px;
   line-height: 1.45;
   resize: none;
-  outline: none;
 }
 .mobile-composer-field textarea::placeholder { color: var(--muted); opacity: 1; }
 .mobile-composer-field:has(.voice-draft-recording) textarea:placeholder-shown { display: none; }
@@ -325,7 +420,7 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
 .mobile-composing .mobile-passkey-hint, .mobile-composing .voice-suggestion { font-size: .875rem; }
 .mobile-composing .voice-suggestion { color: var(--muted); font-weight: 500; }
 .mobile-composer-details, .mobile-review-account { width: 100%; }
-:is(.mobile-composer-details, .mobile-review-account) > summary {
+:is(.mobile-composer-disclosure, .mobile-review-account > summary) {
   display: flex;
   align-items: center;
   gap: .5rem;
@@ -333,8 +428,8 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
   cursor: pointer;
   list-style: none;
 }
-:is(.mobile-composer-details, .mobile-review-account) > summary::-webkit-details-marker { display: none; }
-:is(.mobile-composer-details, .mobile-review-account) > summary::after {
+:is(.mobile-composer-disclosure, .mobile-review-account > summary)::-webkit-details-marker { display: none; }
+:is(.mobile-composer-disclosure, .mobile-review-account > summary)::after {
   content: '';
   width: .48rem;
   height: .48rem;
@@ -344,8 +439,14 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg);
 }
-:is(.mobile-composer-details, .mobile-review-account)[open] > summary::after { transform: rotate(225deg); }
+:is(.mobile-composer-disclosure[aria-expanded="true"], .mobile-review-account[open] > summary)::after { transform: rotate(225deg); }
+.mobile-composer-details-heading { display: none; }
+.mobile-composer-disclosure {
+  width: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: start;
+}
+.mobile-composer-disclosure:focus-visible { outline: 2px solid var(--system); outline-offset: 2px; }
 .mobile-composer-extra { display: grid; gap: .5rem; padding-top: .35rem; }
+.mobile-composer-extra[data-open="false"] { display: none; }
 .mobile-compact .mobile-content blockquote {
   padding: .85rem 1rem;
   border: 1px solid var(--line-hover);
@@ -365,6 +466,8 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
 }
 
 .mobile-compact .mobile-content h2 { font-size: 1.22rem; line-height: 1.18; }
+/* Keep clipboard fallback selection visible regardless of the site defaults. */
+.share-actions .share-actions-fallback::selection { background: Highlight; color: HighlightText; }
 .mobile-compact .mobile-content :is(code, p) { overflow-wrap: anywhere; }
 .mobile-flow-footer { padding-inline: .45rem; }
 .mobile-flow-footer a, .mobile-dashboard-intro :is(a, button) { font-size: .875rem; color: var(--muted); }
@@ -373,3 +476,10 @@ html:not([data-focus-phase="closed"]) [data-focus-status="closed"] { display: no
 .mobile-history { margin-block: .45rem; }
 .mobile-history > article { border-top: 1px solid var(--line); padding: .75rem 0; }
 .mobile-history > article p { width: 100%; }
+/* Public pages at 390: brand, network chip, language, theme and menu stay on one row. */
+@media (max-width: 480px) {
+  .mobile-public-view .mobile-top { column-gap: 4px; padding-inline: 6px; }
+  .mobile-public-view .mobile-brand { padding-inline: 4px; }
+  .mobile-public-view .mobile-settings { gap: 0; }
+  .mobile-public-menu > summary { padding-inline: .5rem; }
+}

@@ -1,3 +1,4 @@
+import { chooseLanguage } from './fixtures/choose-language.mjs';
 // Run with Next dev on port 3217, or set VESPI_APP_URL. Only browser and signatures are real; HTTP data is mocked.
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
@@ -113,17 +114,17 @@ await context.route(server + '/**', route => {
 });
 await page.goto(origin+'/app?vista=aportes',{timeout:60_000});
 await page.getByRole('heading',{name:'Mis aportes'}).waitFor();
-await page.getByRole('button',{name:'Crear una passkey'}).click();
+await page.getByRole('button',{name:'Crear cuenta con passkey'}).click();
 await page.getByLabel('Nombre para tu passkey').fill('Ensayo');
-await page.getByRole('button',{name:'Crear una passkey'}).click();
+await page.getByRole('button',{name:'Crear cuenta con passkey'}).click();
 await page.getByRole('alert').getByText('No pudimos consultar tu nombre.').waitFor({timeout:20_000});
 assert.equal(profilePosts, 0);
 await page.getByRole('button',{name:'Volver a consultar'}).click();
 await page.getByRole('heading',{name:'Elige tu nombre visible'}).waitFor();
 assert.equal(profilePosts, 0);
-await page.getByRole('button',{name:'Read in English'}).click();
+await chooseLanguage(page, 'en');
 await page.getByRole('heading',{name:'Choose your display name'}).waitFor();
-await page.getByRole('button',{name:'Leer en español'}).click();
+await chooseLanguage(page, 'es');
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),375);
 await page.getByRole('textbox',{name:'Nombre visible',exact:true}).fill('Participante Vespi');
 const publishName = page.getByRole('button',{name:'Publicar nombre y continuar'});
@@ -135,12 +136,15 @@ await page.getByRole('alert').getByText('No pudimos confirmar la publicación.')
 await publishName.click();
 await page.getByRole('heading',{name:'Mis aportes',exact:true}).waitFor();
 assert.equal(profilePosts, 2);
+// Rediseño week 4: the published name lives in the «Mi perfil» section of the shell.
+await page.getByRole('link',{name:'Mi perfil',exact:true}).click();
 await page.getByText('Participante Vespi',{exact:true}).waitFor();
-await page.getByRole('link',{name:'¿Necesitas ayuda? Pide un aporte',exact:true}).click();
+await page.getByRole('link',{name:'Inicio',exact:true}).click();
+await page.getByRole('button',{name:'Pedir un aporte',exact:true}).first().click();
 await page.getByLabel('Escribe tu solicitud').fill('Feedback para la demo');
 await page.getByText('Más detalles', { exact: true }).click();
 await page.getByLabel('Comentario opcional').fill('Revisar el flujo de alta');
-await page.getByRole('button',{name:'Continuar'}).click();
+await page.getByRole('button',{name:'Revisar solicitud'}).click();
 await page.getByRole('button',{name:'Firmar'}).click();
 await page.getByRole('alert').getByText('El contenido no coincide con la firma esperada.').waitFor();
 assert.equal(submitted,0);
@@ -172,7 +176,7 @@ assert.equal(await page.locator('blockquote').textContent(),'Ensayo: Feedback pa
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),375);
 await page.getByRole('button',{name:'Cambiar al tema oscuro'}).click();
 await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-await page.getByRole('button',{name:'Read in English'}).click();
+await chooseLanguage(page, 'en');
 await page.getByRole('heading',{name:'Signature and receipt verified'}).waitFor();
 await page.setViewportSize({width:390,height:844});
 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
@@ -189,6 +193,7 @@ await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
 await page.reload();
 await page.getByRole('button',{name:'Entrar con passkey'}).click();
 await page.getByRole('heading',{name:'Mis aportes',exact:true}).waitFor();
+await page.getByRole('link',{name:'Mi perfil',exact:true}).click();
 await page.getByText('Participante Vespi',{exact:true}).waitFor();
 assert.equal(profilePosts, 2);
 assert.equal(profileReads, 3);

@@ -77,13 +77,12 @@ try {
 
   await page.goto(origin + '/app?vista=aportes', { waitUntil: 'networkidle' });
   assert.equal(await page.getByRole('link', { name: /Charla de Yerko/ }).count(), 0);
-  await page.getByRole('button', { name: 'Crear una passkey' }).click();
+  await page.getByRole('button', { name: 'Crear cuenta con passkey' }).click();
   await page.getByRole('textbox', { name: 'Nombre para tu passkey' }).fill('Ensayo');
-  await page.getByRole('button', { name: 'Crear una passkey' }).click();
+  await page.getByRole('button', { name: 'Crear cuenta con passkey' }).click();
   await page.getByRole('heading', { name: 'Mis aportes' }).waitFor();
   const remembered = await page.evaluate(() => JSON.parse(localStorage.getItem('vespi-contributions:identity:v1')));
   assert.deepEqual(remembered, { account, displayName: 'Participante' });
-  await page.getByRole('link', { name: 'Mi perfil · Participante', exact: true }).waitFor();
   assert.equal(await page.getByRole('link', { name: /Charla de Yerko/ }).count(), 0);
   await page.goto(origin + '/app/evento/yerko', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Abrir presentación (PDF)' }).waitFor();
@@ -94,30 +93,32 @@ try {
   assert.equal(signPosts, 0);
   await page.goto(origin + '/app?vista=aportes', { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Mis aportes' }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Crear una passkey' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Crear cuenta con passkey' }).count(), 0);
   assert.equal(accountPosts, 1);
 
-  await page.getByRole('link', { name: 'Registrar un aporte', exact: true }).click();
+  // Rediseño week 4: the shell no longer links the registration wizard; its old address still opens it.
+  assert.equal(await page.getByRole('button', { name: 'Registrar un aporte', exact: true }).count(), 0);
+  await page.goto(origin + '/app?vista=registro', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Alguien me ayudó' }).click();
   await page.getByRole('heading', { name: '¿Qué hizo por ti?' }).waitFor();
   await page.getByRole('textbox', { name: '¿Qué hizo por ti?' }).waitFor();
   assert.equal(signPosts, 0);
   await page.evaluate(actor => localStorage.setItem('vespi-contributions:draft:' + actor + ':testnet:request',
     JSON.stringify({ statement: 'Borrador de ayuda recibida.', received: true })), account);
-  await page.goto(origin + '/app?vista=aportes', { waitUntil: 'networkidle' });
+  await page.goto(origin + '/app', { waitUntil: 'networkidle' });
   await page.getByRole('link', { name: 'Continuar borrador de ayuda recibida' }).click();
   await page.getByLabel('Describe lo que recibiste').waitFor();
   assert.equal(await page.getByLabel('Describe lo que recibiste').inputValue(), 'Borrador de ayuda recibida.');
   await page.goto(origin + '/app?vista=aportes', { waitUntil: 'networkidle' });
-  await page.getByRole('link', { name: '¿Necesitas ayuda? Pide un aporte', exact: true }).click();
+  await page.getByRole('link', { name: 'Pedir un aporte', exact: true }).first().click();
   await page.getByRole('heading', { name: '¿Qué aporte necesitas?' }).waitFor();
   await page.getByLabel('Escribe tu solicitud').waitFor();
   await page.getByLabel('Escribe tu solicitud').fill('Un aporte para revisar');
   await page.getByText('Más detalles', { exact: true }).click();
-  await page.getByRole('textbox', { name: '¿Con quién fue? (opcional)' }).fill(otherAccount);
+  await page.getByRole('textbox', { name: '¿Ya sabes a quién pedirle ayuda?' }).fill(otherAccount);
   await page.getByRole('button', { name: 'Comprobar cuenta' }).click();
   await page.getByText('Contraparte', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.getByRole('button', { name: 'Revisar solicitud' }).click();
   await page.getByRole('button', { name: 'Firmar' }).waitFor();
   assert.equal(signPosts, 0);
   await page.getByRole('button', { name: 'Firmar' }).click();
@@ -140,7 +141,7 @@ try {
   await page.getByRole('button', { name: 'Editar' }).click();
   const statement = page.getByLabel('Escribe tu solicitud');
   assert.match(await statement.inputValue(), /Yerko/i);
-  assert.equal(await page.getByRole('link', { name: '¿Necesitas ayuda? Pide un aporte', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('link', { name: 'Pedir un aporte', exact: true }).count(), 0);
   await statement.fill('Texto ajustado para Yerko');
   assert.equal(signPosts, 1);
   const witnessUrl = origin + '/app?observe=' + 'a'.repeat(64);
