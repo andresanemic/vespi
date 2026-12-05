@@ -178,7 +178,7 @@ const additional = [
   ['Pinned mainnet sponsor', 'unauthorized-sponsor', { network: MAINNET, production: true }],
   ['Mainnet policy widened', 'mainnet-policy-limit', { network: MAINNET, edit: bundle => { bundle.policy.maxFeeStroops++; } }],
   ['Mainnet policy expiry extended', 'mainnet-policy-limit', { network: MAINNET, edit: bundle => {
-    bundle.policy.expiresAt = '2026-12-21T00:00:00Z';
+    bundle.policy.expiresAt = '2027-03-01T00:00:00Z';
   } }],
   ['Mainnet policy backdated', 'mainnet-policy-limit', { network: MAINNET, edit: bundle => {
     bundle.policy.validFrom = '2026-11-22T23:59:59Z';
