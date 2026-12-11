@@ -1,0 +1,15 @@
+{
+  "name": "vespi-connect",
+  "private": true,
+  "description": "Tool schemas of the local MCP server vespi-connect (contract only; the server is not implemented yet)",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test schema.test.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0"
+  }
+}

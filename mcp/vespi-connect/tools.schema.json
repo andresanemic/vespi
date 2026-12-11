@@ -1,0 +1,262 @@
+{
+  "description": "Tool definitions of the local MCP server vespi-connect, as tools/list will serve them. Written from docs/CONNECT_API_V1.md, which governs where the two differ. Each inputSchema and outputSchema is self-contained: it is served alone, so it holds no $ref.",
+  "contract": "docs/CONNECT_API_V1.md, revision 5",
+  "protocolRevision": "2026-07-28",
+  "dialect": "https://json-schema.org/draft/2020-12/schema",
+  "tools": [
+    {
+      "name": "search_needs",
+      "title": "Search public needs",
+      "description": "Lists needs published in Vespi Connect's Discover on one network that are open or have interested people, newest first, through GET /api/connect/v1/needs. Returns public data only and never a list of people. An answer from the API is not a proof of any signature.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["network"],
+        "properties": {
+          "network": { "enum": ["testnet", "mainnet"], "description": "testnet maps to stellar:testnet, mainnet to stellar:pubnet." },
+          "q": { "type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[^\\p{Cc}\\p{Cf}]*[^\\s\\p{Diacritic}\\p{Cc}\\p{Cf}][^\\p{Cc}\\p{Cf}]*$", "description": "Text looked for in the title, the body and the skills of each need, folded as Discover folds it: without accents, case or surrounding spaces." },
+          "skill": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[^\\p{Cc}\\p{Cf}]*[^\\s\\p{Diacritic}\\p{Cc}\\p{Cf}][^\\p{Cc}\\p{Cf}]*$", "description": "One skill, compared whole with each skill of the need after the same folding." },
+          "language": { "type": "string", "pattern": "^[a-z]{2,3}$", "description": "Lowercase ISO 639 code, 2 or 3 letters." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "required": ["needs"],
+            "properties": {
+              "needs": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "title", "source", "state", "action", "owner"],
+                  "properties": {
+                    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+                    "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+                    "source": { "anyOf": [{ "type": "string", "maxLength": 500, "pattern": "^https://[^\\s]+$" }, { "type": "null" }] },
+                    "state": { "enum": ["open", "interested"] },
+                    "action": { "enum": ["show_interest", "see_evidence", "read"] },
+                    "owner": { "type": "string", "pattern": "^G[A-Z2-7]{55}$" }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "required": ["reason", "source"],
+            "properties": {
+              "reason": { "enum": ["invalid_query", "rate_limited", "UNAVAILABLE"] },
+              "source": { "enum": ["input", "api"] }
+            },
+            "if": { "properties": { "source": { "const": "input" } } },
+            "then": { "properties": { "reason": { "const": "invalid_query" } } }
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_receipt_reference",
+      "title": "Get a public receipt reference",
+      "description": "Returns the public reference of a version 2 agreement chain whose evidence is published for that network, through GET /api/connect/v1/receipts/{root}. A reference is a pointer, not a proof: proof comes from running verify_package on the package.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["network", "root"],
+        "properties": {
+          "network": { "enum": ["testnet", "mainnet"], "description": "testnet maps to stellar:testnet, mainnet to stellar:pubnet." },
+          "root": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The REQUEST digest that identifies the chain: SHA-256, 64 lowercase hexadecimal characters." }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "required": ["reference", "notice"],
+            "properties": {
+              "reference": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["root", "network", "class", "package", "mirror", "transactions", "liveness"],
+                "properties": {
+                  "root": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "network": { "enum": ["stellar:testnet", "stellar:pubnet"] },
+                  "class": { "enum": ["agreement", "completed"] },
+                  "package": { "type": "string", "pattern": "^https://[^\\s]*/(?:[0-9a-f]{40}|[0-9a-f]{64})/[^\\s]*$", "description": "Permanent URL of the evidence package in the repository, pinned to a commit." },
+                  "mirror": { "type": "string", "pattern": "^https://[^\\s]+$" },
+                  "transactions": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 64,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["txHash", "ledger"],
+                      "properties": {
+                        "txHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                        "ledger": { "type": "integer", "minimum": 1, "maximum": 4294967295 }
+                      }
+                    }
+                  },
+                  "liveness": { "const": "published by the app as the live agreement; this is the app's statement and is not checked by the verifier" }
+                }
+              },
+              "notice": { "const": "A reference is a pointer, not a proof. Proof comes from running the verifier on the package." }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "required": ["reason", "source"],
+            "properties": {
+              "reason": { "enum": ["invalid_query", "not_found", "rate_limited", "UNAVAILABLE"] },
+              "source": { "enum": ["input", "api"] }
+            },
+            "if": { "properties": { "source": { "const": "input" } } },
+            "then": { "properties": { "reason": { "const": "invalid_query" } } }
+          }
+        ]
+      }
+    },
+    {
+      "name": "verify_package",
+      "title": "Verify a local evidence package",
+      "description": "Runs the independent verifier of this repository on a package directory the user already has on disk and returns its verdict as data. offline never touches the network; online contacts Horizon and, for the order inside a ledger, Stellar RPC. It never fetches a package, signs or writes anything.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "network", "mode"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Local path of the package directory." },
+          "network": { "enum": ["testnet", "mainnet"], "description": "The network the package must belong to; a package of the other network is REJECTED." },
+          "mode": { "enum": ["offline", "online"] }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "required": ["verdict", "reason", "class", "checks", "liveness"],
+            "properties": {
+              "verdict": { "enum": ["VERIFIED", "CHECKED OFFLINE", "REJECTED", "UNAVAILABLE"] },
+              "reason": { "anyOf": [{ "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" }, { "type": "null" }] },
+              "class": { "anyOf": [{ "enum": ["agreement", "completed"] }, { "type": "null" }] },
+              "checks": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["bytes", "signatures", "chainRules", "sevenDayLimit", "inclusion", "ledgerOrder", "orderInLedger"],
+                "properties": {
+                  "bytes": { "enum": ["passed", "failed", "declared", "not_checked", "UNAVAILABLE"] },
+                  "signatures": { "enum": ["passed", "failed", "declared", "not_checked", "UNAVAILABLE"] },
+                  "chainRules": { "enum": ["passed", "failed", "declared", "not_checked", "UNAVAILABLE"] },
+                  "sevenDayLimit": { "enum": ["passed", "failed", "declared", "not_checked", "UNAVAILABLE"] },
+                  "inclusion": { "enum": ["passed", "failed", "declared", "not_checked", "UNAVAILABLE"] },
+                  "ledgerOrder": { "enum": ["passed", "failed", "declared", "not_checked", "UNAVAILABLE"] },
+                  "orderInLedger": { "enum": ["passed", "failed", "declared", "not_checked", "UNAVAILABLE"] }
+                }
+              },
+              "liveness": { "anyOf": [{ "const": "Liveness: determined by the app; not checked by this verifier" }, { "type": "null" }] }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "verdict": { "enum": ["VERIFIED", "CHECKED OFFLINE"] } } },
+                "then": { "properties": { "reason": { "type": "null" } } }
+              },
+              {
+                "if": { "properties": { "verdict": { "const": "REJECTED" } } },
+                "then": { "properties": { "reason": { "type": "string" } } },
+                "else": { "properties": { "checks": { "type": "object", "additionalProperties": { "not": { "const": "failed" } } } } }
+              },
+              {
+                "if": { "properties": { "verdict": { "const": "UNAVAILABLE" } } },
+                "then": { "properties": { "reason": { "const": "horizon" }, "checks": { "type": "object", "properties": { "sevenDayLimit": { "enum": ["UNAVAILABLE", "not_checked"] }, "inclusion": { "const": "UNAVAILABLE" }, "ledgerOrder": { "const": "UNAVAILABLE" }, "orderInLedger": { "enum": ["UNAVAILABLE", "not_checked"] } } } } }
+              },
+              {
+                "if": { "properties": { "verdict": { "const": "CHECKED OFFLINE" } } },
+                "then": { "properties": { "class": { "enum": ["agreement", "completed"] }, "checks": { "type": "object", "properties": { "bytes": { "const": "passed" }, "signatures": { "const": "passed" }, "chainRules": { "const": "passed" }, "sevenDayLimit": { "enum": ["declared", "not_checked"] }, "inclusion": { "const": "not_checked" }, "ledgerOrder": { "const": "declared" }, "orderInLedger": { "enum": ["declared", "not_checked"] } } } } }
+              },
+              {
+                "if": { "properties": { "verdict": { "const": "VERIFIED" } } },
+                "then": { "properties": { "class": { "enum": ["agreement", "completed"] }, "checks": { "type": "object", "properties": { "bytes": { "const": "passed" }, "signatures": { "const": "passed" }, "chainRules": { "const": "passed" }, "sevenDayLimit": { "enum": ["passed", "not_checked"] }, "inclusion": { "const": "passed" }, "ledgerOrder": { "const": "passed" }, "orderInLedger": { "enum": ["passed", "declared", "not_checked"] } } } } }
+              },
+              {
+                "if": { "properties": { "verdict": { "not": { "const": "REJECTED" } }, "liveness": { "type": "string" } } },
+                "then": { "properties": { "checks": { "type": "object", "properties": { "sevenDayLimit": { "not": { "const": "not_checked" } }, "orderInLedger": { "not": { "const": "not_checked" } } } } } }
+              },
+              {
+                "if": { "properties": { "liveness": { "type": "null" }, "class": { "type": "string" } } },
+                "then": { "properties": { "class": { "const": "completed" }, "checks": { "type": "object", "properties": { "sevenDayLimit": { "const": "not_checked" }, "orderInLedger": { "const": "not_checked" } } } } }
+              }
+            ]
+          },
+          {
+            "additionalProperties": false,
+            "required": ["reason", "source"],
+            "properties": {
+              "reason": { "const": "invalid_query" },
+              "source": { "const": "input" }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "optional": {
+    "description": "Optional fourth tool. Deferred first under schedule risk and outside the minimum acceptance (docs/CONNECT_API_V1.md, Optional fourth tool). A server that does not offer it still meets this contract.",
+    "tools": [
+      {
+        "name": "prepare_need",
+        "title": "Prepare a need for review in the app",
+        "description": "Drafts a need with the user and returns a link to the app with the draft in the URL fragment. It writes nothing anywhere and holds no permission: the app previews and validates the draft and publishes only after the person reviews and signs.",
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["network"],
+          "properties": {
+            "network": { "enum": ["testnet", "mainnet"] },
+            "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+            "skills": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },
+            "language": { "type": "string", "pattern": "^[a-z]{2,3}$" },
+            "expiresAt": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" },
+            "listing": { "enum": ["discover", "link"] },
+            "source": { "type": "string", "maxLength": 500, "pattern": "^https://[^\\s]+$" }
+          }
+        },
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "required": ["link"],
+              "properties": {
+                "link": { "type": "string", "pattern": "^https://vespi\\.xyz/app/publicar#draft=[A-Za-z0-9_-]{1,5462}$", "description": "At most 4,096 bytes of UTF-8 JSON before base64url encoding, so at most 5,462 characters after it." }
+              }
+            },
+            {
+              "additionalProperties": false,
+              "required": ["reason", "source"],
+              "properties": {
+                "reason": { "const": "invalid_query" },
+                "source": { "const": "input" }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
