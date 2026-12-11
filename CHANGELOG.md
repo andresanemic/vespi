@@ -1,5 +1,80 @@
 # Changelog
 
+## Vespi Connect · Instawards Chile 2 · Week 1
+
+December 7–11, 2026 · Evidence checked through December 11, 2026
+
+In [our first Instaward](https://github.com/andresanemic/vespi/releases/tag/instawards-2026-week-4), three outside pairs recorded contributions on Stellar mainnet. Vespi Connect starts one step earlier. From this week, you can post what you need in [the app](https://vespi.xyz/app), find people by name or skill, and tell someone you'd like to help. You choose what others see: a need appears in Discover or only to people who have its link, and each field of your profile stays private until you make it public. Receipts from the first Instaward are untouched, and so is the verifier that checks them.
+
+We also wrote down and froze how two people will agree on the work before it starts. The person who posted a need names one contributor and the terms, and that contributor signs the agreement. That part is a reviewed specification for now. Signing it comes next week.
+
+### Added
+
+- **Needs.** Write what you need in one sentence, with the skills it takes, its language, an expiry date and, if there is one, a link to the project or service page it comes from. Before posting, you see it the way others will. Later you can edit it or close it, and My needs shows the people who responded, with their notes. For now, needs are posted on testnet. [Post a need](https://vespi.xyz/app/publicar).
+- **Discover.** Open needs appear newest first, and anyone can read them without an account. You can search needs by topic, and people by name or by a skill they made public. People appear only after you type something, and no list is ordered by how many receipts someone has. [Discover](https://vespi.xyz/app/descubrir).
+- **I'm interested.** On someone else's need, you can say you're interested and add a note. Only the person who posted the need sees your name and your note.
+- **Profiles.** You can add what you do, the languages you speak, your availability, links to your projects and a photo. Each field starts private and becomes public only when you choose. You can also feature receipts from chains you signed, and anyone who opens your profile can follow one to its receipt and check it. [Your profile](https://vespi.xyz/app/perfil).
+- **A welcome and a guide inside the app.** The first time you sign in, the app asks whether you're new and can walk you through your home screen in three steps. The Guide, in the header menu, starts from the four ways in: post a need, find where you can help, ask someone for help, or record what you did.
+- **The agreement contract.** Connect receipts are version 2. The person who posted a need signs a request that names one contributor's Stellar account and the digest of the agreed terms, and that contributor signs an agreement before the work starts. A request with no agreement lapses after 7 days, and no account can accept its own contribution. The version number is part of the signed bytes, so a receipt can't move from one path to the other without changing its digest. The contract also lists what becomes visible on Stellar, in this repository and on vespi.xyz at each step. It was frozen after seven independent readings and is not implemented yet. [Agreement contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md).
+- **The API and MCP contract.** A read-only API for needs published in Discover and for references to published receipts, limited to 120 requests per minute per IP. A local MCP server, `vespi-connect`, with three tools: find public needs, get a public receipt reference, and run the verifier on an evidence package on your own machine. Each tool has a JSON schema and a test that checks it. Frozen at revision 5.1; the API and the server are not built yet. [API and MCP contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONNECT_API_V1.md) · [MCP tool schemas](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/mcp/vespi-connect/CONTRACT.md).
+
+### Changed
+
+- **The app is called Vespi.** Contributions and Connect remain the names of our two Instawards. The home page now starts with finding help, and the guide moved to [vespi.xyz/guide](https://vespi.xyz/guide) ([Spanish](https://vespi.xyz/guide/es)). It has six steps: post a need, I'm interested, request, contribute, accept and receipt. Old `/contributions` links redirect there.
+- **One frame for every screen.** All of the app's screens share one frame, over a new illustration of an apiary by day and by night. Home shows one main action, and "Start something new" opens the four ways in. When you're signed out, the entry screen now talks about finding help as well as recording it.
+
+### Fixed
+
+- A notice now moves out of the way when it would cover the main action on a phone. The request field draws one focus outline instead of two. My contributions keeps the pages it already loaded when a later page fails to load. The signing progress screen shows the LOBSTR signing instruction again.
+
+### Week 1 commitments
+
+Our application set these goals for Week 1. A row is complete when its evidence is public.
+
+| Commitment | Status | Public evidence |
+| --- | --- | --- |
+| Profiles | Complete. Live in the app | [Your profile](https://vespi.xyz/app/perfil) |
+| Needs: post, edit, close | Complete. Live; needs are posted on testnet for now | [Post a need](https://vespi.xyz/app/publicar) |
+| Search | Complete. Live, for needs and people | [Discover](https://vespi.xyz/app/descubrir) |
+| Links to existing project or service pages | Complete. Live: a need links to its source page, and a profile to its projects | [Post a need](https://vespi.xyz/app/publicar) |
+| Permission rules and privacy tests | Open. The rules run in the live app. The tests live in the app's private repository, so their results are not public yet | [The app](https://vespi.xyz/app), for the rules only |
+| Named request, agreement and canonical public terms | Complete. Specified and frozen; not implemented | [Agreement contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md) |
+| Verifier compatibility | Complete as a specification. Version 1 and version 2 packages are read by their own rules; the verifier code comes in Week 2 | [Package version 2](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md#package-version-2) |
+| Versioned interface contract for the API and the local MCP | Complete. Frozen at revision 5.1; not implemented | [API and MCP contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONNECT_API_V1.md) · [MCP tool schemas](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/mcp/vespi-connect/CONTRACT.md) |
+
+One row is still open: the privacy and permission tests, until their results are public.
+
+### Progress vs. our first Instaward
+
+| Area | End of Instaward 1 | Connect Week 1 |
+| --- | --- | --- |
+| Finding help | You had to know who to ask | Needs you can post and search in the live app, on testnet |
+| People | A display name and confirmed contributions | Profiles with skills, languages, availability and links, each field private until you publish it |
+| Agreement | Three signed steps: request, contribution and acceptance | A step signed before the work starts, specified and frozen, not built |
+| Interfaces | No public API or MCP | A frozen contract for both, not built |
+
+### What we learned
+
+Before release, we asked an AI agent that had never seen the app to complete a set of tasks on a test server, without help. Two minutes in, it concluded that Vespi was for recording favors between two people, because our entry screen and our guide only talked about the first Instaward. That is why the app is now called just Vespi, the signed-out entry talks about finding help, and the guide starts with posting a need. It was an automated walkthrough, not a test with people.
+
+A separate review of the code, by an agent that had not written it, found that My needs and the screen for editing a need kept asking the server for the same data while they sat open. Nothing changed on screen, so our screen tests passed with the defect in place. We fixed it before release and added a test that counts the requests.
+
+### Limits
+
+- Nothing new was signed on any network this week. Choosing a person and signing an agreement start in Week 2.
+- Needs are posted on testnet for now, and profile photos work only on testnet.
+- The app's source code and its tests are in a private repository. This week, the public evidence for the app is the live app itself.
+- The two contracts describe what we will build. The version 2 verifier, the API and the MCP server don't exist yet. Nothing built on the agreement contract signs on mainnet until a testnet check of time bounds on fee-bump anchors passes, as the contract's [gate before production](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md#gate-before-production) requires.
+- No one outside the team has completed a Connect walkthrough yet. Our application plans it for Week 4.
+
+### Next
+
+As our application plans for Week 2: choosing a person and writing the terms, both people signing the agreement on Stellar testnet, duplicate prevention, the extended verifier, the read-only API, and the MCP tools built against this week's contracts.
+
+### Links
+
+[Tagged release](https://github.com/andresanemic/vespi/releases/tag/connect-2026-week-1) · [Agreement contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md) · [API and MCP contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONNECT_API_V1.md) · [Live app](https://vespi.xyz/app) · [Guide](https://vespi.xyz/guide)
+
 ## Instawards Chile · Week 4
 
 Evidence checked through December 4, 2026.
