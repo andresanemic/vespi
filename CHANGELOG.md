@@ -86,6 +86,9 @@ As our application plans for Week 2: choosing a person and writing the terms, bo
 
 [Tagged release](https://github.com/andresanemic/vespi/releases/tag/connect-2026-week-1) · [Agreement contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md) · [API and MCP contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONNECT_API_V1.md) · [Live app](https://vespi.xyz/app) · [Guide](https://vespi.xyz/guide)
 
+- Video: [Week 1 video, posted natively on X](https://x.com/andresanemic/status/2134023499605754220)
+- X post: [https://x.com/andresanemic/status/2134023499605754220](https://x.com/andresanemic/status/2134023499605754220)
+
 ## Instawards Chile · Week 4
 
 Evidence checked through December 4, 2026.
