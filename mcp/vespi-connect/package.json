@@ -1,15 +1,22 @@
 {
   "name": "vespi-connect",
+  "version": "1.0.0",
   "private": true,
-  "description": "Tool schemas of the local MCP server vespi-connect (contract only; the server is not implemented yet)",
+  "description": "Local MCP server vespi-connect: finds public needs, gets receipt references and verifies evidence packages",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": "24.x"
   },
   "scripts": {
-    "test": "node --test schema.test.mjs"
+    "start": "node server.mjs",
+    "test": "node --test schema.test.mjs stdio.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "ajv": "8.20.0"
   }
 }
