@@ -1,6 +1,6 @@
 # Vespi Connect public API v1 and local MCP `vespi-connect`
 
-**Status: FROZEN, revision 5, 2026-12-10. Approved by the project owner; not implemented yet.** A change to this text is a new revision, with an independent reading and the owner's approval. Revision 2 answers an independent reading of revision 1; revision 3 closes what the tool schemas needed; revision 4 answers the second independent reading and revision 5 the third (see the end of this document). Revision 5.1 (2026-12-11, approved by the project owner) only removes a citation of a private working file from the rate-limit paragraph; no rule, value or schema changed, so it needs no new reading. This is the versioned D3 interface contract that the Connect sprint commits to in Week 1. It freezes after an independent reading and the project owner's approval. Nothing here is served yet.
+**Status: FROZEN, revision 5.2, 2026-12-18. Approved by the project owner.** What is already served is in the [changelog](../CHANGELOG.md), not here. A change to this text is a new revision, with an independent reading and the owner's approval. Revision 2 answers an independent reading of revision 1; revision 3 closes what the tool schemas needed; revision 4 answers the second independent reading and revision 5 the third (see the end of this document). Revision 5.1 (2026-12-11, approved by the project owner) only removes a citation of a private working file from the rate-limit paragraph; no rule, value or schema changed, so it needs no new reading. Revision 5.2 (2026-12-18) writes down response details that building the API settled; no field, limit or privacy rule changed. This is the versioned D3 interface contract that the Connect sprint commits to in Week 1. It freezes after an independent reading and the project owner's approval.
 
 It describes two interfaces built on the same public data:
 
@@ -67,7 +67,7 @@ A reference is a pointer, not a proof. Proof comes from running the verifier on 
 
 ## HTTP API
 
-All routes are `GET`, return `application/json; charset=utf-8` and need no authentication. Responses of `/needs` and `/needs/{id}`, errors included, set `Cache-Control: no-store`, so that hiding a need or moving it to link-only takes effect on the next read. A `200` from `/receipts/{root}` may set `Cache-Control: public, max-age=60`, because published evidence is never withdrawn; its errors set `no-store`. Any other method answers `405`. The existing `/api/contributions/*` routes are not part of this contract.
+All routes are `GET`, return `application/json; charset=utf-8` and need no authentication. Responses of `/needs` and `/needs/{id}`, errors included, set `Cache-Control: no-store`, so that hiding a need or moving it to link-only takes effect on the next read. A `200` from `/receipts/{root}` may set `Cache-Control: public, max-age=60`, because published evidence is never withdrawn; its errors set `no-store`. Any other method that reaches a route, `HEAD` and `OPTIONS` included, answers `405` with `Allow: GET` and no body. The hosting platform may refuse a request before it reaches a route, for instance a `TRACE` or a path with a malformed percent escape; that answer is the platform's and is not part of this contract. The API sends no CORS headers, so a web page on another origin cannot read it from a browser. On the three routes, a parameter given twice is `invalid_query` and an unknown parameter is ignored. The existing `/api/contributions/*` routes are not part of this contract.
 
 ### `GET /api/connect/v1/needs`
 
@@ -92,6 +92,8 @@ Response: `{ "ok": true, "items": [Need...], "next": cursor-or-null }`.
 
 Returns one need with its current public state, also when it is `agreed`, `closed` or `expired`, as long as it is still published in Discover and not hidden. An expired need comes back with `state: "expired"` and `action: "read"` or `"see_evidence"`; it does not offer interest.
 
+Response: `{ "ok": true, "need": Need }`.
+
 A need that is link-only, hidden, on another network or unknown answers `404` with `not_found`. The answer is the same in all four cases (status, headers and body, compared byte for byte in the tests), so it does not reveal which one applies. An `id` or `root` that does not match its public format answers `400 invalid_query`, since the format is public and reveals nothing. `network` is required on all three routes.
 
 ### `GET /api/connect/v1/receipts/{root}?network=…`
@@ -99,6 +101,8 @@ A need that is link-only, hidden, on another network or unknown answers `404` wi
 `root` is the REQUEST digest of the chain, written as the agreement contract writes every receipt digest: SHA-256 in lowercase hexadecimal, 64 characters (`^[0-9a-f]{64}$`). Any other value, including the same digest in capitals, answers `400 invalid_query`.
 
 Returns the receipt reference for a version 2 chain whose evidence is published in this repository for that network, regardless of whether its need is still in Discover. Version 1 chains are not served by this route.
+
+Response: `{ "ok": true, "reference": Receipt reference }`.
 
 A root that is unknown, that belongs to a chain that is not published (including a REQUEST without AGREE and a chain that lost a contention), that belongs to a version 1 chain, or whose evidence is published only for the other network answers `404` with `not_found`. The answer is the same in all these cases (status, headers and body, compared byte for byte in the tests), so it does not reveal which one applies. A version 1 root has the same format as a version 2 root, so it gets this `404` and never a `400`.
 
@@ -111,7 +115,7 @@ Every error is `{ "ok": false, "reason": "…" }`, with this status:
 | `invalid_query` | 400 | A parameter is missing, malformed or out of range. The response does not echo the input. |
 | `not_found` | 404 | See above. |
 | `rate_limited` | 429 | Over the limit. Sets `Retry-After`. |
-| `unavailable` | 503 | The app's data store cannot answer. |
+| `unavailable` | 503 | The app's data store, or its index of published evidence, cannot answer. |
 
 **Rate limit:** 120 requests per minute per IP across the three routes, with `Retry-After`. Set by the project owner on 2026-12-10. What supports it: the API is anonymous, so the IP is the only key it has; 120 is the per-IP figure the app already uses on its Contributions routes (`PER_IP` in `src/lib/contributions/rate-limit.ts` of the app repository), which came out of the event case below. What it costs: at a live event the whole room leaves through one public IP and shares the limit (a per-IP limit sized for one person would have blocked about thirty people behind one hub's Wi-Fi in a 2026-11-16 review). Thirty people opening two needs a minute each already reach 60; 120 leaves twice that margin, and the test with thirty clients behind one IP is repeated against `/api/connect/v1/` before the event. The app's limiter lives in the memory of each instance, so it is not a global cap. The earlier proposal of this draft was 60.
 
@@ -209,6 +213,8 @@ Each result is recorded with the command, its output and the commit it ran again
 ## Freeze
 
 Frozen on 2026-12-10 with the project owner's approval, after four independent readings (of revisions 1, 3 and 4, and of the revision 5 repair). The owner set the rate limit at 120 requests per minute per IP the same day. Implementation follows in Week 2 (plan, Tasks 10 and 11), against this text.
+
+Resolved in revision 5.2, after the API was built and independently reviewed, with the owner's approval: the envelope of the two single-item responses, which the text left open; what `405` carries and which requests never reach a route; that there are no CORS headers; repeated and unknown parameters; and that `unavailable` also covers the index of published evidence.
 
 Resolved in revision 5, after the third reading: `orderInLedger` of a version 1 package is `not_checked`, since that version declares no order inside a ledger, and the values `declared` and `UNAVAILABLE` of `sevenDayLimit` and `orderInLedger` are stated to apply to version 2 packages. After the fourth reading, «Versioning» states that the MCP ignores API fields its `outputSchema` does not name, so a field added within v1 does not break it.
 
