@@ -2,7 +2,7 @@
 
 ## Vespi Connect · Instawards Chile 2 · Week 1
 
-December 7–11, 2026 · Updated December 15, 2026 · Evidence checked through December 15, 2026
+December 7–11, 2026 · Updated December 18, 2026 · Evidence checked through December 18, 2026
 
 In [our first Instaward](https://github.com/andresanemic/vespi/releases/tag/instawards-2026-week-4), three outside pairs recorded contributions on Stellar mainnet. Vespi Connect starts one step earlier. From this week, you can post what you need in [the app](https://vespi.xyz/app), find people by name or skill, and tell someone you'd like to help. You choose what others see: a need appears in Discover or only to people who have its link, and what you write on your profile stays private until you make it public. Receipts from the first Instaward are untouched, and so is the verifier that checks them.
 
@@ -46,12 +46,12 @@ Our application set these goals for Week 1. A row is complete when its evidence 
 | Needs: post, edit, close | Complete. Live; needs are posted on testnet for now | [Post a need](https://vespi.xyz/app/publicar) |
 | Search | Complete. Live, for needs and people | [Discover](https://vespi.xyz/app/descubrir) |
 | Links to existing project or service pages | Complete. Live: a need links to its source page, and a profile to its projects | [Post a need](https://vespi.xyz/app/publicar) |
-| Permission rules and privacy tests | Open. The rules run in the live app. The tests live in the app's private repository, so their results are not public yet | [The app](https://vespi.xyz/app), for the rules only |
+| Permission rules and privacy tests | Complete. The rules run in the live app, and the results of their 32 tests are public since December 18 | [Test results](https://github.com/andresanemic/vespi/releases/download/connect-2026-week-1/connect-week-1-privacy-tests.txt) · [The app](https://vespi.xyz/app) |
 | Named request, agreement and canonical public terms | Complete. Specified and frozen; not implemented | [Agreement contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md) |
 | Verifier compatibility | Complete as a specification. Version 1 and version 2 packages are read by their own rules; the verifier code comes in Week 2 | [Package version 2](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md#package-version-2) |
 | Versioned interface contract for the API and the local MCP | Complete. Frozen at revision 5.1; not implemented | [API and MCP contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONNECT_API_V1.md) · [MCP tool schemas](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/mcp/vespi-connect/CONTRACT.md) |
 
-One row is still open: the privacy and permission tests, until their results are public.
+The privacy and permission tests were the last open row. They passed in CI on December 15, on the version of the app that is live, and we published their results on December 18. SHA-256 of the results file: `c2da9a1ef6b964392c294380a3d149d85922649db02f4f10e5e5335f5bd367e5`.
 
 ### Progress vs. our first Instaward
 
@@ -74,7 +74,7 @@ The December 14 update came from using the live app ourselves. Andrés opened hi
 
 - No Connect agreement was signed on any network this week. Choosing a person and signing an agreement start in Week 2.
 - Needs are posted on testnet for now. Profile photos can be uploaded only on testnet; on mainnet your image is a bee or your initial.
-- The app's source code and its tests are in a private repository. This week, the public evidence for the app is the live app itself.
+- The app's source code and its tests are in a private repository. The public evidence for the app is the live app and the published results of its privacy and permission tests. Those results come from our own CI, and nobody outside the team can rerun them.
 - The two contracts describe what we will build. The version 2 verifier, the API and the MCP server don't exist yet. Nothing built on the agreement contract signs on mainnet until a testnet check of time bounds on fee-bump anchors passes, as the contract's [gate before production](https://github.com/andresanemic/vespi/blob/connect-2026-week-1/docs/CONTRIBUTIONS_CONNECT_V1.md#gate-before-production) requires.
 - No one outside the team has completed a Connect walkthrough yet. Our application plans it for Week 4.
 
