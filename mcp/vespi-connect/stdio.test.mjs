@@ -232,7 +232,8 @@ test('an answer that is not the contract is UNAVAILABLE, never a result', async 
   }
   const one = fields => ({ json: { ok: true, reference: reference(fields) } });
   const receipts = {
-    'a web page with 404': { ...page, status: 404 }, 'no reference': { json: { ok: true } }, 'no transactions': one({ transactions: undefined }),
+    'a web page with 404': { ...page, status: 404 }, 'a 404 with the JSON of something else': { status: 404, json: { error: { code: '404' } } },
+    'no reference': { json: { ok: true } }, 'no transactions': one({ transactions: undefined }),
     'the reference of another root': one({ root: 'e'.repeat(64) }), 'the reference of the other network': one({ network: 'stellar:pubnet' }),
     'a package not pinned to a commit': one({ package: 'https://github.com/example/vespi/tree/main/x/' }), 'a liveness of its own': one({ liveness: 'verified' }),
   };
@@ -441,7 +442,7 @@ test('a path that is not a package directory is REJECTED and read no further', a
 test('every published case gets the verdict of the verifier, in the shape of the contract', async () => {
   const { verifyPackage } = await import('./verdict.mjs');
   const cases = new URL('../../verifier/vectors/connect/cases/', import.meta.url);
-  const failed = {};
+  const rejections = {};
   for (const [number, name] of (await readdir(cases)).entries()) {
     const { expected, packages } = await read(new URL(name, cases));
     for (const [stage, { evidenceClass, files }] of Object.entries(packages)) {
@@ -454,14 +455,23 @@ test('every published case gets the verdict of the verifier, in the shape of the
       assert.ok(admits.get('verify_package')(result), name + ' ' + JSON.stringify(result));
       assert.equal(result.reason === null ? result.verdict : result.verdict + ' ' + result.reason, expected, name);
       if (result.verdict === 'CHECKED OFFLINE') assert.equal(result.class, evidenceClass);
-      else (failed[result.reason] ??= new Set()).add(Object.entries(result.checks).find(([, state]) => state === 'failed')?.[0] ?? null);
+      else (rejections[result.reason] ??= []).push(result.checks);
     }
   }
-  // What each kind of failure is reported as. An order inside one ledger and an order across ledgers share a reason.
-  for (const [reason, expected] of Object.entries({ 'agree-after-expiry': ['sevenDayLimit'], 'agree-by-non-counterparty': ['chainRules'],
-    'terms-digest-mismatch': ['bytes'], 'actor-signature-invalid': ['signatures'], 'missing-agree': ['chainRules'], 'invalid-index': [null],
-    'anchor-order-mismatch': ['ledgerOrder', 'orderInLedger'] })) {
-    assert.deepEqual([...failed[reason] ?? []].sort(), expected, reason);
+  // A rule that fails marks its check. Only what was finished before it says `passed`.
+  const local = { ...none, bytes: 'passed', signatures: 'passed', chainRules: 'passed' };
+  for (const [reason, ...expected] of [
+    ['invalid-index', none],
+    ['terms-digest-mismatch', { ...none, bytes: 'failed' }],
+    ['missing-agree', { ...none, chainRules: 'failed' }],
+    ['agree-by-non-counterparty', { ...none, chainRules: 'failed' }],
+    ['actor-signature-invalid', { ...none, chainRules: 'passed', signatures: 'failed' }],
+    ['agree-after-expiry', { ...local, sevenDayLimit: 'failed' }],
+    // One reason covers the order across ledgers and the order inside one.
+    ['anchor-order-mismatch', { ...local, ledgerOrder: 'failed' }, { ...local, orderInLedger: 'failed' }],
+  ]) {
+    const seen = new Set((rejections[reason] ?? []).map(checks => JSON.stringify(checks)));
+    assert.deepEqual([...seen].sort(), expected.map(checks => JSON.stringify(checks)).sort(), reason);
   }
 });
 
