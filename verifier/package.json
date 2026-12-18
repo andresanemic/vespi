@@ -6,7 +6,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "test": "node --test verify.test.mjs",
+    "test": "node --test verify.test.mjs terms.test.mjs",
     "record": "node verify.test.mjs --record"
   },
   "dependencies": {
