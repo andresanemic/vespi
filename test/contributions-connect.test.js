@@ -102,6 +102,9 @@ test('each rejection of a receipt names its reason', () => {
     [{ ...agree, counterparty: CONTRIBUTOR }, 'counterparty-mismatch'],
     [{ ...base, counterparty: CONTRIBUTOR.toLowerCase() }, 'invalid-receipt'],
     [{ ...base, counterparty: [CONTRIBUTOR] }, 'invalid-receipt'],
+    [{ ...base, counterparty: CONTRIBUTOR + 'A' }, 'invalid-receipt'],
+    [{ ...base, counterparty: CONTRIBUTOR.slice(0, -1) }, 'invalid-receipt'],
+    [{ ...base, counterparty: 'A' + CONTRIBUTOR }, 'invalid-receipt'],
     [{ ...base, terms: ONE.replace('1', 'A') }, 'invalid-receipt'],
     [{ ...base, terms: null }, 'invalid-receipt'],
     [{ ...base, evidence: reference }, 'invalid-receipt'],
@@ -154,6 +157,18 @@ test('a chain that cannot be read fails with the reason of its receipt', () => {
   ]) {
     const { ok, reason: actual, evidenceClass } = verifyConnectChain(receipts);
     assert.deepEqual({ ok, actual, evidenceClass }, { ok: false, actual: expected, evidenceClass: null });
+  }
+});
+
+test('the terms match the network of the package, whichever it is', () => {
+  const { matchConnectTerms } = connect;
+  const networks = ['stellar:testnet', 'stellar:pubnet'];
+  for (const network of networks) {
+    for (const signed of networks) {
+      const terms = { requester: REQUESTER, contributor: CONTRIBUTOR, network: signed };
+      assert.deepEqual(matchConnectTerms(base, { terms, digest: ONE, network }),
+        signed === network ? { ok: true, reason: null } : { ok: false, reason: 'terms-party-mismatch' });
+    }
   }
 });
 

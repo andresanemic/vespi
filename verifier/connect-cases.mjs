@@ -30,31 +30,32 @@ export const exampleTerms = () => ({
   review: 'The requester reads it against the original.',
 });
 
-// `change` edits the inner transaction before it is signed. A `maxTime` of null removes the time bounds.
+// `change` edits the inner transaction before it is signed. A `maxTime` of null removes the time bounds. The network
+// only picks the passphrase that is signed: nothing is sent.
 export function anchor(actor, digest, position, { maxTime, bumpTo = '0', source = actor, payer = sponsor,
-  actorSigner = source, change } = {}) {
+  actorSigner = source, change, networkPassphrase = Networks.TESTNET } = {}) {
   let inner = new TransactionBuilder(new Account(source.publicKey(), String(100 + position)), {
-    fee: '100', networkPassphrase: Networks.TESTNET, memo: Memo.hash(digest),
+    fee: '100', networkPassphrase, memo: Memo.hash(digest),
     timebounds: { minTime: 0, maxTime: maxTime ?? 0 },
   }).addOperation(Operation.bumpSequence({ bumpTo })).build();
   if (maxTime === null || change) {
     const envelope = inner.toEnvelope();
     if (maxTime === null) envelope.v1().tx().cond(xdr.Preconditions.precondNone());
     change?.(envelope.v1().tx());
-    inner = new Transaction(envelope, Networks.TESTNET);
+    inner = new Transaction(envelope, networkPassphrase);
   }
   inner.sign(actorSigner);
-  const outer = TransactionBuilder.buildFeeBumpTransaction(payer, '100', inner, Networks.TESTNET);
+  const outer = TransactionBuilder.buildFeeBumpTransaction(payer, '100', inner, networkPassphrase);
   outer.sign(payer);
   return { envelopeXdr: outer.toXDR(), txHash: outer.hash().toString('hex'), sponsor: payer.publicKey() };
 }
 
 // `receipt(kind, position)` edits the fields before signing. `step(position)` edits the anchor: `gap` in seconds
 // since the REQUEST closed, `ledger`, `order`, `maxTime` and the signers.
-export function makeConnect({ kinds = KINDS, stage = 'completed', terms: editTerms, receipt: editReceipt, step: editStep } = {}) {
-  const terms = { ...exampleTerms(), ...editTerms };
+export function makeConnect({ kinds = KINDS, stage = 'completed', network = TESTNET, terms: editTerms, receipt: editReceipt, step: editStep } = {}) {
+  const terms = { ...exampleTerms(), network, ...editTerms };
   const termsText = Buffer.from(canonicalTerms(terms)).toString('utf8');
-  const index = { version: 2, root: null, network: TESTNET, terms: sha256(termsText), receipts: [] };
+  const index = { version: 2, root: null, network, terms: sha256(termsText), receipts: [] };
   const transactions = [];
   const bytes = new Map();
   let delivery = null;
@@ -81,14 +82,15 @@ export function makeConnect({ kinds = KINDS, stage = 'completed', terms: editTer
       = editStep?.(position) ?? {};
     elapsed = gap;
     const signer = Object.values(accounts).find(key => key.publicKey() === receipt.actor) ?? requester;
-    const { txHash, envelopeXdr, sponsor: payer } = anchor(signer, digest, position, { maxTime, ...edits });
+    const { txHash, envelopeXdr, sponsor: payer } = anchor(signer, digest, position, { maxTime, ...edits,
+      networkPassphrase: network === PUBNET ? Networks.PUBLIC : Networks.TESTNET });
     index.receipts.push({ digest, kind: receipt.kind, role: receipt.role, account: receipt.actor, prev: receipt.prev, txHash,
-      ledger, explorer: 'https://stellar.expert/explorer/testnet/tx/' + txHash });
-    transactions.push({ digest, network: TESTNET, txHash, ledger, closedAt: iso(REQUEST_CLOSE + gap), actor: receipt.actor,
+      ledger, explorer: `https://stellar.expert/explorer/${network === PUBNET ? 'public' : 'testnet'}/tx/${txHash}` });
+    transactions.push({ digest, network, txHash, ledger, closedAt: iso(REQUEST_CLOSE + gap), actor: receipt.actor,
       envelopeHash: txHash, envelopeXdr, sponsor: payer, applicationOrder: order });
   }
   return { index, transactions, bytes, terms: new Map([[index.terms + '.json', termsText]]),
-    policy: { network: TESTNET, sponsor: sponsor.publicKey(), maxFeeStroops: 200,
+    policy: { network, sponsor: sponsor.publicKey(), maxFeeStroops: 200,
       validFrom: '2026-12-18T00:00:00.000Z', expiresAt: '2027-02-28T23:59:59.000Z' } };
 }
 
@@ -96,7 +98,8 @@ export function makeConnect({ kinds = KINDS, stage = 'completed', terms: editTer
 export function packageFiles({ index, transactions, bytes, terms, policy, extra }) {
   const json = value => JSON.stringify(value, null, 2) + '\n';
   return {
-    'index.json': json(index), 'transactions.json': json(transactions), 'policy.json': json(policy),
+    'index.json': json(index), 'transactions.json': json(transactions),
+    ...(policy && { 'policy.json': json(policy) }),
     'README.md': '# Vespi Connect test vector\n\nGenerated accounts and simulated ledgers. No transaction here was ever sent to a network.\n',
     ...Object.fromEntries([...bytes].map(([digest, text]) => ['receipts/' + digest + '.json', text])),
     ...Object.fromEntries([...terms ?? []].map(([name, text]) => ['terms/' + name, text])),
@@ -137,6 +140,13 @@ const editTermsFile = change => ({ terms }) => {
 };
 const closedAt = (position, value) => ({ transactions }) => { transactions[position].closedAt = value; };
 const bound = seconds => REQUEST_CLOSE + seconds;
+// The generated sponsor as the only window of a repository policy held in memory, to reach a verdict on pubnet.
+const generatedWindow = [{ network: PUBNET, sponsor: sponsor.publicKey(), maxFeeStroops: 200,
+  validFrom: '2026-12-18T00:00:00.000Z', expiresAt: '2027-02-28T23:59:59.000Z' }];
+const withoutPolicy = bundle => { bundle.policy = null; };
+// Steps close 3600 seconds and 10 ledgers apart unless a case says otherwise.
+const gapOf = position => 3600 * position;
+const ledgerOf = position => 5000 + 10 * position;
 const reference = { uri: 'https://example.org/a', sha256: OTHER_DIGEST };
 
 // Each row: name, result (a bare reason means REJECTED), options, and where it applies. `both` runs the same
@@ -173,11 +183,29 @@ const rows = [
   ['CONTRIBUTE declared exactly at its bound', OK, { step: at(2, { gap: 9000, maxTime: bound(9000) }) }],
   ['CONTRIBUTE declared after its own bound', 'close-after-bound', { step: at(2, { gap: 9001, maxTime: bound(9000) }) }],
   ['ACCEPT with maxTime zero', 'anchor-unbounded', { step: at(3, { maxTime: 0 }) }],
+  // The order and the bound hold for every step, not only for the AGREE.
+  ...[2, 3].flatMap(position => {
+    const same = { gap: gapOf(position - 1), ledger: ledgerOf(position - 1) };
+    return [
+      ['in an earlier ledger', 'anchor-order-mismatch', { ledger: ledgerOf(position - 1) - 1 }],
+      ['closes before the previous step', 'anchor-order-mismatch', { gap: gapOf(position - 1) - 1 }],
+      ['in the ledger of the previous step, applied after', OK, { ...same, order: 4 }],
+      ['in the ledger of the previous step, applied before', 'anchor-order-mismatch', { ...same, order: 2 }],
+      ['in the ledger of the previous step with the same application order', 'anchor-order-mismatch', { ...same, order: 3 }],
+      ['in the ledger of the previous step with another close time', 'close-time-mismatch', { ...same, gap: same.gap + 5, order: 4 }],
+      ['without time bounds', 'anchor-unbounded', { maxTime: null }],
+    ].map(([name, expected, edits]) => [KINDS[position] + ' ' + name, expected, { step: at(position, edits) }]);
+  }),
+  ['CONTRIBUTE with maxTime zero', 'anchor-unbounded', { step: at(2, { maxTime: 0 }) }],
+  ['REQUEST with maxTime zero', 'anchor-unbounded', { step: at(0, { maxTime: 0 }) }, 'both'],
+  ['ACCEPT declared exactly at its bound', OK, { step: at(3, { gap: 12000, maxTime: bound(12000) }) }],
+  ['ACCEPT declared after its own bound', 'close-after-bound', { step: at(3, { gap: 12001, maxTime: bound(12000) }) }],
   ['CONTRIBUTE more than 7 days after the REQUEST', OK,
     { step: position => position > 1 ? { gap: LIMIT * position } : undefined }],
   ...[0, 1, 2, 3].map(position => [KINDS[position] + ' bumps the sequence', 'bump-not-zero',
     { step: at(position, { bumpTo: '1' }) }, position < 2 ? 'both' : undefined]),
   // Who signs, and what.
+  ['REQUEST names an account of 57 characters', 'invalid-receipt', { receipt: on('REQUEST', { counterparty: contributor.publicKey() + 'A' }) }, 'both'],
   ['REQUEST names its own signer', 'self-agreement', { receipt: on('REQUEST', { counterparty: requester.publicKey() }) }, 'both'],
   ['AGREE signed by a third account', 'agree-by-non-counterparty', { receipt: on('AGREE', { actor: other.publicKey() }) }, 'both'],
   ['AGREE signed by the requester', 'agree-by-non-counterparty', { receipt: on('AGREE', {
@@ -206,6 +234,9 @@ const rows = [
   ['Terms name another requester', 'terms-party-mismatch', { terms: { requester: other.publicKey() } }, 'both'],
   ['Terms name another contributor', 'terms-party-mismatch', { terms: { contributor: other.publicKey() } }, 'both'],
   ['Terms for another network', 'terms-party-mismatch', { terms: { network: PUBNET } }, 'both'],
+  // Generated accounts on the pubnet passphrase. The chain and the terms match; the sponsor is not in the repository policy.
+  ['Pubnet vector, generated accounts, sponsor outside the policy', 'sponsor-mismatch', { network: PUBNET, edit: withoutPolicy }, 'both'],
+  ['Pubnet vector with terms for testnet', 'terms-party-mismatch', { network: PUBNET, terms: { network: TESTNET }, edit: withoutPolicy }, 'both'],
   ['Terms with a trailing newline', 'noncanonical-terms', { edit: editTermsFile(text => text + '\n') }, 'both'],
   ['Terms with a duplicate key', 'duplicate-json-key', { edit: editTermsFile(text => text.replace('{', '{"need":"first",')) }, 'both'],
   ['Terms with an extra field', 'invalid-terms', { edit: editTermsFile(text => text.replace('{', '{"note":"private",')) }, 'both'],
@@ -297,6 +328,10 @@ const withRpc = options => ({ ...options, flags: () => ['--rpc', RPC] });
 const step = (position, change) => current => current === position ? change : undefined;
 
 const networkRows = [
+  ['pubnet package with a generated sponsor in the policy, offline', OK, { network: PUBNET, repository: generatedWindow, offline: true,
+    lines: states(': not checked', declared, declared, declared) }],
+  ['pubnet package with a generated sponsor in the policy, against Horizon', 'VERIFIED', { network: PUBNET, repository: generatedWindow,
+    lines: horizon(passed, declared) }],
   ['against Horizon', 'VERIFIED', { lines: horizon(passed, declared) }],
   ['against Horizon and RPC', 'VERIFIED', withRpc({ lines: horizon(passed, passed) })],
   ['without a network', OK, { offline: true, request: async () => { throw new Error('offline request'); },

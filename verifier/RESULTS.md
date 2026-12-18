@@ -1,6 +1,6 @@
 # Verifier results
 
-The suite uses generated accounts and simulated Horizon responses. The mainnet success fixture substitutes only the pinned sponsor public key in memory.
+The suite uses generated accounts and simulated Horizon responses. The mainnet success fixture substitutes only the pinned sponsor public key in memory. The pubnet packages named "Connect" are vectors signed by generated accounts: none is a signature on mainnet, and the ones that verify do it against a sponsor policy that exists only in the test.
 
 CLI tests exercise the process exit code and output through a directory link. The native file-symlink test requires permission to create symlinks. File guards use simulated link metadata on Windows when native symlinks are unavailable.
 
@@ -295,6 +295,25 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect CONTRIBUTE declared exactly at its bound (completed) | CHECKED OFFLINE |
 | Connect CONTRIBUTE declared after its own bound (completed) | REJECTED close-after-bound |
 | Connect ACCEPT with maxTime zero (completed) | REJECTED anchor-unbounded |
+| Connect CONTRIBUTE in an earlier ledger (completed) | REJECTED anchor-order-mismatch |
+| Connect CONTRIBUTE closes before the previous step (completed) | REJECTED anchor-order-mismatch |
+| Connect CONTRIBUTE in the ledger of the previous step, applied after (completed) | CHECKED OFFLINE |
+| Connect CONTRIBUTE in the ledger of the previous step, applied before (completed) | REJECTED anchor-order-mismatch |
+| Connect CONTRIBUTE in the ledger of the previous step with the same application order (completed) | REJECTED anchor-order-mismatch |
+| Connect CONTRIBUTE in the ledger of the previous step with another close time (completed) | REJECTED close-time-mismatch |
+| Connect CONTRIBUTE without time bounds (completed) | REJECTED anchor-unbounded |
+| Connect ACCEPT in an earlier ledger (completed) | REJECTED anchor-order-mismatch |
+| Connect ACCEPT closes before the previous step (completed) | REJECTED anchor-order-mismatch |
+| Connect ACCEPT in the ledger of the previous step, applied after (completed) | CHECKED OFFLINE |
+| Connect ACCEPT in the ledger of the previous step, applied before (completed) | REJECTED anchor-order-mismatch |
+| Connect ACCEPT in the ledger of the previous step with the same application order (completed) | REJECTED anchor-order-mismatch |
+| Connect ACCEPT in the ledger of the previous step with another close time (completed) | REJECTED close-time-mismatch |
+| Connect ACCEPT without time bounds (completed) | REJECTED anchor-unbounded |
+| Connect CONTRIBUTE with maxTime zero (completed) | REJECTED anchor-unbounded |
+| Connect REQUEST with maxTime zero (agreement) | REJECTED anchor-unbounded |
+| Connect REQUEST with maxTime zero (completed) | REJECTED anchor-unbounded |
+| Connect ACCEPT declared exactly at its bound (completed) | CHECKED OFFLINE |
+| Connect ACCEPT declared after its own bound (completed) | REJECTED close-after-bound |
 | Connect CONTRIBUTE more than 7 days after the REQUEST (completed) | CHECKED OFFLINE |
 | Connect REQUEST bumps the sequence (agreement) | REJECTED bump-not-zero |
 | Connect REQUEST bumps the sequence (completed) | REJECTED bump-not-zero |
@@ -302,6 +321,8 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect AGREE bumps the sequence (completed) | REJECTED bump-not-zero |
 | Connect CONTRIBUTE bumps the sequence (completed) | REJECTED bump-not-zero |
 | Connect ACCEPT bumps the sequence (completed) | REJECTED bump-not-zero |
+| Connect REQUEST names an account of 57 characters (agreement) | REJECTED invalid-receipt |
+| Connect REQUEST names an account of 57 characters (completed) | REJECTED invalid-receipt |
 | Connect REQUEST names its own signer (agreement) | REJECTED self-agreement |
 | Connect REQUEST names its own signer (completed) | REJECTED self-agreement |
 | Connect AGREE signed by a third account (agreement) | REJECTED agree-by-non-counterparty |
@@ -334,6 +355,10 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect Terms name another contributor (completed) | REJECTED terms-party-mismatch |
 | Connect Terms for another network (agreement) | REJECTED terms-party-mismatch |
 | Connect Terms for another network (completed) | REJECTED terms-party-mismatch |
+| Connect Pubnet vector, generated accounts, sponsor outside the policy (agreement) | REJECTED sponsor-mismatch |
+| Connect Pubnet vector, generated accounts, sponsor outside the policy (completed) | REJECTED sponsor-mismatch |
+| Connect Pubnet vector with terms for testnet (agreement) | REJECTED terms-party-mismatch |
+| Connect Pubnet vector with terms for testnet (completed) | REJECTED terms-party-mismatch |
 | Connect Terms with a trailing newline (agreement) | REJECTED noncanonical-terms |
 | Connect Terms with a trailing newline (completed) | REJECTED noncanonical-terms |
 | Connect Terms with a duplicate key (agreement) | REJECTED duplicate-json-key |
@@ -411,6 +436,10 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect Index labeled version 1 (completed) | REJECTED too-many-entries |
 | Connect Unexpected file (agreement) | REJECTED unexpected-package-file |
 | Connect Unexpected file (completed) | REJECTED unexpected-package-file |
+| Connect pubnet package with a generated sponsor in the policy, offline (agreement) | CHECKED OFFLINE |
+| Connect pubnet package with a generated sponsor in the policy, offline (completed) | CHECKED OFFLINE |
+| Connect pubnet package with a generated sponsor in the policy, against Horizon (agreement) | VERIFIED |
+| Connect pubnet package with a generated sponsor in the policy, against Horizon (completed) | VERIFIED |
 | Connect against Horizon (agreement) | VERIFIED |
 | Connect against Horizon (completed) | VERIFIED |
 | Connect against Horizon and RPC (agreement) | VERIFIED |
@@ -533,7 +562,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | usage | RPC together with offline |
 | invalid-batch | Empty batch |
 
-## Condition and coverage mutants (139/144 killed)
+## Condition and coverage mutants (140/145 killed)
 
 | Mutation | Test or survivor explanation |
 | --- | --- |
@@ -576,6 +605,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | version 2 index under version 1 rules | Index version mismatch |
 | no second attempt under version 1 rules | Connect valid (agreement) |
 | terms directory only in version 2 | Version 1 package with a terms directory |
+| closed list of files in version 2 | Connect Unexpected file (agreement) |
 | index terms digest type | Connect Index with a list of terms digests (agreement) |
 | index terms digest format | Connect Index with a terms digest in capitals (agreement) |
 | terms file name | Connect Second terms file (agreement) |
@@ -682,7 +712,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | local checks at step 2 | Actor signature at step 2 |
 | Horizon checks at step 2 | Horizon hash at step 2 |
 
-## Connect rule mutants in src/connect.js (56/58 killed)
+## Connect rule mutants in src/connect.js (78/80 killed)
 
 A mutant counts as killed only when every package of the case detects it, the partial one and the complete one.
 
@@ -695,6 +725,7 @@ A mutant counts as killed only when every package of the case detects it, the pa
 | no evidence before the work | Connect AGREE with evidence (agreement); Connect AGREE with evidence (completed) |
 | no evidence on the request | Connect REQUEST with evidence (agreement); Connect REQUEST with evidence (completed) |
 | evidence allowed later | Connect CONTRIBUTE with a reference (completed) |
+| whole counterparty key | Connect REQUEST names an account of 57 characters (agreement); Connect REQUEST names an account of 57 characters (completed) |
 | two different accounts | Connect REQUEST names its own signer (agreement); Connect REQUEST names its own signer (completed) |
 | canonical receipt bytes | Connect AGREE with a trailing newline (agreement); Connect AGREE with a trailing newline (completed) |
 | starts with a request | Connect AGREE first (agreement); Connect AGREE first (completed) |
@@ -724,6 +755,8 @@ A mutant counts as killed only when every package of the case detects it, the pa
 | terms requester | Connect Terms name another requester (agreement); Connect Terms name another requester (completed) |
 | terms contributor | Connect Terms name another contributor (agreement); Connect Terms name another contributor (completed) |
 | terms network | Connect Terms for another network (agreement); Connect Terms for another network (completed) |
+| terms network is the one of the package | Connect pubnet package with a generated sponsor in the policy, offline (agreement); Connect pubnet package with a generated sponsor in the policy, offline (completed); Connect pubnet package with a generated sponsor in the policy, against Horizon (agreement); Connect pubnet package with a generated sponsor in the policy, against Horizon (completed) |
+| terms network is the one of the package, published vector | Connect Pubnet vector, generated accounts, sponsor outside the policy (agreement); Connect Pubnet vector, generated accounts, sponsor outside the policy (completed); Connect Pubnet vector with terms for testnet (agreement); Connect Pubnet vector with terms for testnet (completed) |
 | close time present | Survived: The verifier rejects a malformed close time before it calls this module. test/contributions-connect.test.js covers this condition. |
 | bumpTo is zero on REQUEST | Connect REQUEST bumps the sequence (agreement); Connect REQUEST bumps the sequence (completed) |
 | bumpTo is zero on AGREE | Connect AGREE bumps the sequence (agreement); Connect AGREE bumps the sequence (completed) |
@@ -735,6 +768,26 @@ A mutant counts as killed only when every package of the case detects it, the pa
 | order inside a ledger | Connect AGREE in the same ledger, applied before (agreement); Connect AGREE in the same ledger, applied before (completed) |
 | strict order inside a ledger | Connect AGREE in the same ledger with the same application order (agreement); Connect AGREE in the same ledger with the same application order (completed) |
 | order inside a ledger only there | Connect valid (agreement); Connect valid (completed) |
+| one close time per ledger on CONTRIBUTE | Connect CONTRIBUTE in the ledger of the previous step with another close time (completed) |
+| order on CONTRIBUTE (in an earlier ledger) | Connect CONTRIBUTE in an earlier ledger (completed) |
+| order on CONTRIBUTE (closes before the previous step) | Connect CONTRIBUTE closes before the previous step (completed) |
+| order on CONTRIBUTE (in the ledger of the previous step, applied before) | Connect CONTRIBUTE in the ledger of the previous step, applied before (completed) |
+| order on CONTRIBUTE (in the ledger of the previous step with the same application order) | Connect CONTRIBUTE in the ledger of the previous step with the same application order (completed) |
+| bounded CONTRIBUTE (without time bounds) | Connect CONTRIBUTE without time bounds (completed) |
+| bounded CONTRIBUTE (with maxTime zero) | Connect CONTRIBUTE with maxTime zero (completed) |
+| close within the bound on CONTRIBUTE | Connect CONTRIBUTE declared after its own bound (completed) |
+| close may equal the bound on CONTRIBUTE | Connect CONTRIBUTE declared exactly at its bound (completed) |
+| one close time per ledger on ACCEPT | Connect ACCEPT in the ledger of the previous step with another close time (completed) |
+| order on ACCEPT (in an earlier ledger) | Connect ACCEPT in an earlier ledger (completed) |
+| order on ACCEPT (closes before the previous step) | Connect ACCEPT closes before the previous step (completed) |
+| order on ACCEPT (in the ledger of the previous step, applied before) | Connect ACCEPT in the ledger of the previous step, applied before (completed) |
+| order on ACCEPT (in the ledger of the previous step with the same application order) | Connect ACCEPT in the ledger of the previous step with the same application order (completed) |
+| bounded ACCEPT (without time bounds) | Connect ACCEPT without time bounds (completed) |
+| bounded ACCEPT (with maxTime zero) | Connect ACCEPT with maxTime zero (completed) |
+| close within the bound on ACCEPT | Connect ACCEPT declared after its own bound (completed) |
+| close may equal the bound on ACCEPT | Connect ACCEPT declared exactly at its bound (completed) |
+| order only between the first two steps | Connect ACCEPT in an earlier ledger (completed) |
+| one close time per ledger only on the agreement | Connect CONTRIBUTE in the ledger of the previous step with another close time (completed) |
 | limit of 7 days | Connect AGREE closes 604801 seconds after the REQUEST (agreement); Connect AGREE closes 604801 seconds after the REQUEST (completed); Connect AGREE closes 604801 seconds after the REQUEST with a later bound (agreement); Connect AGREE closes 604801 seconds after the REQUEST with a later bound (completed) |
 | limit is inclusive | Connect AGREE closes 604800 seconds after the REQUEST (agreement); Connect AGREE closes 604800 seconds after the REQUEST (completed) |
 | limit in seconds | Connect AGREE closes 604800 seconds after the REQUEST (agreement); Connect AGREE closes 604800 seconds after the REQUEST (completed) |
@@ -745,4 +798,3 @@ A mutant counts as killed only when every package of the case detects it, the pa
 | agreement bound may equal the limit | Connect AGREE closes 604799 seconds after the REQUEST (agreement); Connect AGREE closes 604799 seconds after the REQUEST (completed) |
 | bounded anchor | Connect ACCEPT with maxTime zero (completed) |
 | close within the bound | Connect CONTRIBUTE declared after its own bound (completed) |
-| close may equal the bound | Connect CONTRIBUTE declared exactly at its bound (completed) |

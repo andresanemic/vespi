@@ -51,6 +51,8 @@ const conditions = [
   ['no second attempt under version 1 rules', 'return { version, readIndexFile: () => index };',
     'return { version: 1, readIndexFile: () => index };', 'Connect valid'],
   ['terms directory only in version 2', "...(connect ? ['terms'] : [])", "'terms'", 'Version 1 package with a terms directory'],
+  ['closed list of files in version 2', "...(connect ? ['terms'] : [])].includes(file))", "...(connect ? ['terms'] : [])].includes(file) || connect)",
+    'Connect Unexpected file'],
   ['index terms digest type', "typeof index.terms === 'string'", 'true', 'Connect Index with a list of terms digests'],
   ['index terms digest format', 'DIGEST.test(index.terms)', 'true', 'Connect Index with a terms digest in capitals'],
   ['terms file name', "name === digest + '.json'", 'true', 'Connect Second terms file'],
@@ -178,6 +180,7 @@ export const connectConditions = [
   ['no evidence before the work', "!['REQUEST', 'AGREE'].includes(kind)", 'true', 'AGREE with evidence'],
   ['no evidence on the request', "!['REQUEST', 'AGREE'].includes(kind)", "kind !== 'AGREE'", 'REQUEST with evidence'],
   ['evidence allowed later', 'shared.evidence === null ||', 'shared.evidence === null &&', 'CONTRIBUTE with a reference'],
+  ['whole counterparty key', '/^G[A-Z2-7]{55}$/.test(counterparty)', '/^G[A-Z2-7]{55}/.test(counterparty)', 'REQUEST names an account of 57 characters'],
   ['two different accounts', 'actor !== counterparty', 'true', 'REQUEST names its own signer'],
   ['canonical receipt bytes', 'connectCanonicalBytes(receipt) === bytes', 'true', 'AGREE with a trailing newline'],
   ['starts with a request', "kind !== 'REQUEST'", 'false', 'AGREE first'],
@@ -207,6 +210,9 @@ export const connectConditions = [
   ['terms requester', 'terms.requester !== actor', 'false', 'Terms name another requester'],
   ['terms contributor', 'terms.contributor !== counterparty', 'false', 'Terms name another contributor'],
   ['terms network', 'terms.network !== network', 'false', 'Terms for another network'],
+  ['terms network is the one of the package', 'terms.network !== network', "terms.network !== 'stellar:testnet'", 'pubnet package with a generated sponsor'],
+  ['terms network is the one of the package, published vector', 'terms.network !== network', "terms.network !== 'stellar:testnet'",
+    'Pubnet vector'],
   ['close time present', '!Number.isFinite(closedAt)', 'false', 'AGREE with a malformed close time',
     'The verifier rejects a malformed close time before it calls this module. test/contributions-connect.test.js covers this condition.'],
   ...['REQUEST', 'AGREE', 'CONTRIBUTE', 'ACCEPT'].map(kind =>
@@ -218,6 +224,21 @@ export const connectConditions = [
   ['strict order inside a ledger', 'applicationOrder > previous.applicationOrder', 'applicationOrder >= previous.applicationOrder',
     'AGREE in the same ledger with the same application order'],
   ['order inside a ledger only there', 'ledger === previous.ledger && !', 'true && !', 'valid'],
+  ...['CONTRIBUTE', 'ACCEPT'].flatMap(kind => [
+    ['one close time per ledger on ' + kind, 'if (previous?.ledger === ledger', `if (kind !== '${kind}' && previous?.ledger === ledger`,
+      kind + ' in the ledger of the previous step with another close time'],
+    ...['in an earlier ledger', 'closes before the previous step', 'in the ledger of the previous step, applied before',
+      'in the ledger of the previous step with the same application order'].map(name => ['order on ' + kind + ' (' + name + ')',
+      'if (previous && (closedAt', `if (kind !== '${kind}' && previous && (closedAt`, kind + ' ' + name]),
+    ...['without time bounds', 'with maxTime zero'].map(name => ['bounded ' + kind + ' (' + name + ')',
+      "if (!(bound > 0)) return fail('anchor-unbounded')", `if (kind !== '${kind}' && !(bound > 0)) return fail('anchor-unbounded')`, kind + ' ' + name]),
+    ['close within the bound on ' + kind, 'if (closedAt > bound)', `if (kind !== '${kind}' && closedAt > bound)`,
+      kind + ' declared after its own bound'],
+    ['close may equal the bound on ' + kind, 'closedAt > bound', 'closedAt >= bound', kind + ' declared exactly at its bound'],
+  ]),
+  ['order only between the first two steps', 'if (previous && (closedAt', 'if (position === 1 && (closedAt', 'ACCEPT in an earlier ledger'],
+  ['one close time per ledger only on the agreement', 'if (previous?.ledger === ledger', "if (kind === 'AGREE' && previous?.ledger === ledger",
+    'CONTRIBUTE in the ledger of the previous step with another close time'],
   ['limit of 7 days', 'closedAt > limit', 'false', 'AGREE closes 604801 seconds'],
   ['limit is inclusive', 'closedAt > limit', 'closedAt >= limit', 'AGREE closes 604800 seconds'],
   ['limit in seconds', 'AGREE_LIMIT_SECONDS = 604800', 'AGREE_LIMIT_SECONDS = 604799', 'AGREE closes 604800 seconds'],
@@ -229,7 +250,6 @@ export const connectConditions = [
   ['agreement bound may equal the limit', 'bound > limit', 'bound >= limit', 'AGREE closes 604799 seconds'],
   ['bounded anchor', "!(bound > 0)) return fail('anchor-unbounded')", "false) return fail('anchor-unbounded')", 'ACCEPT with maxTime zero'],
   ['close within the bound', 'closedAt > bound', 'false', 'CONTRIBUTE declared after its own bound'],
-  ['close may equal the bound', 'closedAt > bound', 'closedAt >= bound', 'CONTRIBUTE declared exactly at its bound'],
 ];
 
 // Mutations of lib/observable.mjs. The fourth column names the disclosure that must stop being caught.
@@ -241,6 +261,8 @@ export const observableConditions = [
   ['nothing outside the listed facts', '!rebuilt.hash().equals(inner.hash())', 'false', 'a payment to the named account after the operation'],
   ['nothing in the preconditions', '!rebuilt.hash().equals(inner.hash())', 'false', 'the named account as extra signer'],
   ['one signature each', 'rest.length > 0', 'false', 'a signature of the named account'],
+  ['memo is a digest', "|| inner.memo.type !== 'hash'", '', 'a name as memo text'],
+  ['base64 spelling', "\n      || text.includes(raw.toString('base64'))", '', 'the terms digest in base64 beside the envelope'],
   ['digests as bytes', "/^[0-9a-f]{64}$/.test(value) ? Buffer.from(value, 'hex') : ", '', 'the terms digest as memo'],
 ];
 

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,11 +6,17 @@ import { FeeBumpTransaction, Networks } from '@stellar/stellar-sdk/base';
 import { makeConnect, offlineCases, packageFiles } from './connect-cases.mjs';
 
 // Writes vectors/connect from the cases in connect-cases.mjs, with new accounts on every run. The seeds are
-// never written, so nobody can sign for these accounts again. Nothing is sent to a network.
+// never written, so nobody can sign for these accounts again. Nothing is sent to a network. With --missing it only
+// adds the cases that have no file yet and leaves the published ones as they are.
 const vectors = fileURLToPath(new URL('./vectors/connect/', import.meta.url));
 const json = value => JSON.stringify(value, null, 2) + '\n';
 
+const missingOnly = process.argv.includes('--missing');
+let written = 0;
+
 async function write(path, text) {
+  if (missingOnly && existsSync(path)) return;
+  written++;
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, text);
 }
@@ -20,8 +27,8 @@ function build(options) {
   return packageFiles(bundle);
 }
 
-for (const name of ['agreement', 'completed', 'cases']) await rm(join(vectors, name), { recursive: true, force: true });
-for (const stage of ['agreement', 'completed']) {
+if (!missingOnly) for (const name of ['agreement', 'completed', 'cases']) await rm(join(vectors, name), { recursive: true, force: true });
+for (const stage of missingOnly ? [] : ['agreement', 'completed']) {
   for (const [file, text] of Object.entries(build({ stage }))) await write(join(vectors, stage, file), text);
 }
 
@@ -52,4 +59,4 @@ await write(join(vectors, 'request-without-agree.json'), json({
   },
   heldByTheTwoParties: { receipt: bytes.get(index.root), terms: [...terms.values()][0] },
 }));
-console.log(cases.size + ' cases written to vectors/connect');
+console.log(written + ' files written to vectors/connect, ' + cases.size + ' cases');

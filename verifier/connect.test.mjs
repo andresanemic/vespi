@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Asset, FeeBumpTransaction, Memo, Networks, Operation, xdr } from '@stellar/stellar-sdk/base';
-import { LIVENESS, RPC, accounts, anchor, connectNetwork, exampleTerms, makeConnect, offlineCases } from './connect-cases.mjs';
+import { LIVENESS, RPC, accounts, anchor, connectNetwork, exampleTerms, makeConnect, offlineCases, packageFiles } from './connect-cases.mjs';
 import { run } from './lib/chain.mjs';
 import { findDisclosed, readAnchor } from './lib/observable.mjs';
 import { canonicalTerms, parseTerms, termsDigest } from './lib/terms.mjs';
@@ -64,6 +64,19 @@ for (const { name, expected, packages } of cases) {
     }
   });
 }
+
+test('a version 2 package admits only the files the contract lists', async () => {
+  const names = ['notes.json', 'extra.json', 'terms.json', 'receipts.json', 'evidence.json', 'contention.json', 'liveness.json', 'profile.json',
+    'interest.json', 'assignment.json', 'package.json', 'LICENSE', 'CHANGELOG.md', 'README', 'readme.txt', '.DS_Store', 'file-' + Date.now()];
+  for (const stage of ['agreement', 'completed']) {
+    const files = packageFiles(makeConnect({ stage }));
+    assert.equal((await run(['--offline', await writeFiles(files)])).code, 0);
+    for (const name of names) {
+      const { lines } = await run(['--offline', await writeFiles({ ...files, [name]: '{}' })]);
+      assert.deepEqual(lines, ['REJECTED unexpected-package-file', LIVENESS], name);
+    }
+  }
+});
 
 test('every reason the contract names has a published vector', async () => {
   const contract = await readFile(new URL('../docs/CONTRIBUTIONS_CONNECT_V1.md', import.meta.url), 'utf8');
@@ -171,6 +184,10 @@ const leaks = {
   })))),
   'the terms digest as memo': onInner(tx => tx.memo(Memo.hash(leaky.index.terms).toXDRObject())),
   'the need as memo text': onInner(tx => tx.memo(Memo.text('translate-the-guide').toXDRObject())),
+  // Neither the terms nor the receipt hold this text, so only the closed list of facts can refuse it.
+  'a name as memo text': onInner(tx => tx.memo(Memo.text('for Ada').toXDRObject())),
+  // The envelope is clean here: the digest is in another field of the Horizon record.
+  'the terms digest in base64 beside the envelope': { ...bounds, record: { note: Buffer.from(leaky.index.terms, 'hex').toString('base64') } },
   'the deliverable as account data': onInner(tx => tx.operations([operation(Operation.manageData({
     name: 'deliverable', value: exampleTerms().deliverable,
   }))])),
@@ -179,7 +196,7 @@ const leaks = {
 };
 
 // Every leaky transaction is signed as a real one would be, so only what it discloses can give it away.
-function leakyRecord({ cosigner, muxedId, ...edits }) {
+function leakyRecord({ cosigner, muxedId, record, ...edits }) {
   const signed = anchor(accounts.requester, leaky.index.root, 0, edits);
   const envelope = xdr.TransactionEnvelope.fromXDR(signed.envelopeXdr, 'base64');
   const body = envelope.feeBump().tx();
@@ -197,7 +214,7 @@ function leakyRecord({ cosigner, muxedId, ...edits }) {
   const outer = new FeeBumpTransaction(envelope, Networks.TESTNET);
   outer.sign(accounts.sponsor);
   return { hash: outer.hash().toString('hex'), envelope_xdr: outer.toXDR(), ledger: 5000,
-    created_at: leaky.transactions[0].closedAt, successful: true, fee_charged: '200' };
+    created_at: leaky.transactions[0].closedAt, successful: true, fee_charged: '200', ...record };
 }
 
 const safe = ({ facts, disclosed }) => facts !== null && disclosed.length === 0;

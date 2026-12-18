@@ -118,7 +118,7 @@ async function writePackage(path, bundle) {
   await Promise.all([
     writeFile(join(path, 'index.json'), json(index)),
     writeFile(join(path, 'transactions.json'), json(transactions)),
-    writeFile(join(path, 'policy.json'), json(policy)),
+    ...(policy ? [writeFile(join(path, 'policy.json'), json(policy))] : []),
     writeFile(join(path, 'README.md'), '# Sample evidence\n'),
     ...[...bytes].map(([digest, text]) => writeFile(join(path, 'receipts', digest + '.json'), text)),
     ...[...terms ?? []].map(([name, text]) => writeFile(join(path, 'terms', name), text)),
@@ -537,7 +537,7 @@ async function prepare(work, number, options) {
     return options.step === undefined || tx === bundle.transactions[options.step] ? reply?.(tx) : {};
   }, (tx, requestOptions, response) => tx === bundle.transactions[options.step]
     ? respond?.(tx, requestOptions, response) ?? response : response)),
-  policy: options.repository ?? (network === MAINNET && !options.production ? mainnetPolicy : pinned),
+  policy: options.repository ?? (network === MAINNET && !options.production && !options.connect ? mainnetPolicy : pinned),
   swapped: options.swapped, mockLink };
 }
 
@@ -643,7 +643,7 @@ test('contribution evidence', async t => {
     await t.test(label, async () => {
       const fixture = await prepare(work, position, options);
       const runVerifier = options.repository !== undefined ? await loadRun(source, options.repository)
-        : options.network === MAINNET && !options.production ? localMainnet : run;
+        : options.network === MAINNET && !options.production && !options.connect ? localMainnet : run;
       const actual = await outcome(runVerifier, fixture);
       assert.equal(actual.lines[0], expected);
       const code = expected === 'UNAVAILABLE' ? 2 : expected.startsWith('REJECTED') ? 1 : 0;
@@ -790,12 +790,12 @@ test('contribution evidence', async t => {
       const file = join(work, `connect-${number++}.cjs`);
       await writeFile(file, code.replace(/require\('\.\/([a-z]+\.js)'\)/g, (_, name) =>
         `require(${JSON.stringify(fileURLToPath(new URL(name, connectUrl)))})`));
-      const mutant = await loadRun(source, mainnetPolicy, pathToFileURL(file).href);
       const selected = fixtures.filter(({ label }) => label.startsWith('Connect ' + candidate));
       assert.ok(selected.length > 0, 'missing mutant fixture: ' + candidate);
       // Every fixture of the case must notice: the partial package and the complete chain share the rule.
       const noticed = [];
       for (const fixture of selected) {
+        const mutant = await loadRun(source, fixture.policy, pathToFileURL(file).href);
         const actual = await outcome(mutant, fixture);
         if (!sameResult(actual, fixture)) noticed.push(fixture.label);
       }
@@ -807,7 +807,7 @@ test('contribution evidence', async t => {
     const result = [
       '# Verifier results',
       '',
-      'The suite uses generated accounts and simulated Horizon responses. The mainnet success fixture substitutes only the pinned sponsor public key in memory.',
+      'The suite uses generated accounts and simulated Horizon responses. The mainnet success fixture substitutes only the pinned sponsor public key in memory. The pubnet packages named "Connect" are vectors signed by generated accounts: none is a signature on mainnet, and the ones that verify do it against a sponsor policy that exists only in the test.',
       '',
       'CLI tests exercise the process exit code and output through a directory link. The native file-symlink test requires permission to create symlinks. File guards use simulated link metadata on Windows when native symlinks are unavailable.',
       '',
