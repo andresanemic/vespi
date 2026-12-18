@@ -67,7 +67,7 @@ A reference is a pointer, not a proof. Proof comes from running the verifier on 
 
 ## HTTP API
 
-All routes are `GET`, return `application/json; charset=utf-8` and need no authentication. Responses of `/needs` and `/needs/{id}`, errors included, set `Cache-Control: no-store`, so that hiding a need or moving it to link-only takes effect on the next read. A `200` from `/receipts/{root}` may set `Cache-Control: public, max-age=60`, because published evidence is never withdrawn; its errors set `no-store`. Any other method that reaches a route, `HEAD` and `OPTIONS` included, answers `405` with `Allow: GET` and no body. The hosting platform may refuse a request before it reaches a route, for instance a `TRACE` or a path with a malformed percent escape; that answer is the platform's and is not part of this contract. The API sends no CORS headers, so a web page on another origin cannot read it from a browser. On the three routes, a parameter given twice is `invalid_query` and an unknown parameter is ignored. The existing `/api/contributions/*` routes are not part of this contract.
+All routes are `GET`, return `application/json; charset=utf-8` and need no authentication. Responses of `/needs` and `/needs/{id}`, errors included, set `Cache-Control: no-store`, so that hiding a need or moving it to link-only takes effect on the next read. A `200` from `/receipts/{root}` may set `Cache-Control: public, max-age=60`, because published evidence is never withdrawn; its errors set `no-store`. Any other method that reaches a route, `HEAD` and `OPTIONS` included, answers `405` with `Allow: GET` and no body. The hosting platform may refuse a request before it reaches a route, for instance a `TRACE` or a path with a malformed percent escape; that answer is the platform's and is not part of this contract. The API sends no CORS headers, so a web page on another origin cannot read it from a browser. On the three routes, a parameter the route defines, given twice, is `invalid_query`; any other parameter is ignored. The existing `/api/contributions/*` routes are not part of this contract.
 
 ### `GET /api/connect/v1/needs`
 
@@ -108,7 +108,7 @@ A root that is unknown, that belongs to a chain that is not published (including
 
 ### Errors
 
-Every error is `{ "ok": false, "reason": "…" }`, with this status:
+Every error below is `{ "ok": false, "reason": "…" }`, with this status:
 
 | `reason` | Status | When |
 |---|---|---|
