@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "root": "adae2b0ce3a965f4db3a2e1cf9e77e075edf3b6617fc3bdbf0c812d8a2bb254b",
+  "network": "stellar:testnet",
+  "terms": "aa992ce0889cece8d3d866c31cb7d9ac11233c19afa05dcb12244f80d165b81f",
+  "receipts": [
+    {
+      "digest": "adae2b0ce3a965f4db3a2e1cf9e77e075edf3b6617fc3bdbf0c812d8a2bb254b",
+      "kind": "REQUEST",
+      "role": "requester",
+      "account": "GDBWPSN4FMCJKUKPQ5QBZENAC77HBXDNOASM4LQ33ALDIG7NJNI7SPXJ",
+      "prev": null,
+      "txHash": "175d495b76dcf22adf3d9856a4dd3f3063207bc3f4dfbbecc10c27bb23eb17a9",
+      "ledger": 5000,
+      "explorer": "https://stellar.expert/explorer/testnet/tx/175d495b76dcf22adf3d9856a4dd3f3063207bc3f4dfbbecc10c27bb23eb17a9"
+    },
+    {
+      "digest": "e9754ed476344039b6c353f0ed759c40d32d9b6ffcdf825571048070223b387d",
+      "kind": "AGREE",
+      "role": "contributor",
+      "account": "GAJYDFD3EGG4OGZPLMROSYPMINLTNCNWLKIINEJAMYE3M7UF22XJTG6S",
+      "prev": "adae2b0ce3a965f4db3a2e1cf9e77e075edf3b6617fc3bdbf0c812d8a2bb254b",
+      "txHash": "7eb9717e91b02ffc7b2d9eadab60c423034dcdfc60b3f72091cedba588cb3d48",
+      "ledger": 5010,
+      "explorer": "https://stellar.expert/explorer/testnet/tx/7eb9717e91b02ffc7b2d9eadab60c423034dcdfc60b3f72091cedba588cb3d48"
+    },
+    {
+      "digest": "f413772cf7fd4243a3d470799e9258a3ed445a8da3404d118ac79ca076f8f127",
+      "kind": "CONTRIBUTE",
+      "role": "contributor",
+      "account": "GAJYDFD3EGG4OGZPLMROSYPMINLTNCNWLKIINEJAMYE3M7UF22XJTG6S",
+      "prev": "e9754ed476344039b6c353f0ed759c40d32d9b6ffcdf825571048070223b387d",
+      "txHash": "3d6f268f6bb2593456a7edc1dab064a35e41bc9111b0248a0833cf55053d2fd8",
+      "ledger": 5020,
+      "explorer": "https://stellar.expert/explorer/testnet/tx/3d6f268f6bb2593456a7edc1dab064a35e41bc9111b0248a0833cf55053d2fd8"
+    },
+    {
+      "digest": "7347c9db476da3948589f2c9687ef09057e666e888216b7d3c6ac74ac99bf754",
+      "kind": "ACCEPT",
+      "role": "requester",
+      "account": "GDBWPSN4FMCJKUKPQ5QBZENAC77HBXDNOASM4LQ33ALDIG7NJNI7SPXJ",
+      "prev": "f413772cf7fd4243a3d470799e9258a3ed445a8da3404d118ac79ca076f8f127",
+      "txHash": "2ad979b2804e8ad13a725b21c8788fb64f7b9f66cc5fc2dc48a211175d16fd9c",
+      "ledger": 5030,
+      "explorer": "https://stellar.expert/explorer/testnet/tx/2ad979b2804e8ad13a725b21c8788fb64f7b9f66cc5fc2dc48a211175d16fd9c"
+    }
+  ]
+}

@@ -4,7 +4,9 @@ import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FeeBumpTransaction, Keypair, Networks, StrKey } from '@stellar/stellar-sdk/base';
+import connectReceipts from '../../src/connect.js';
 import contributions from '../../src/contributions.js';
+import { parseTerms, termsDigest } from './terms.mjs';
 import mainnetPolicy from '../policy.json' with { type: 'json' };
 
 // This is the library. Running it directly must never look like a passing check.
@@ -14,6 +16,7 @@ if (import.meta.main) {
 }
 
 const { buildIndexEntry, parseContribution, verifyChain } = contributions;
+const { matchConnectTerms, parseConnectReceipt, verifyConnectAnchors, verifyConnectChain } = connectReceipts;
 const MAINNET = 'stellar:pubnet';
 const TESTNET = 'stellar:testnet';
 const NETWORKS = new Map([
@@ -34,6 +37,15 @@ const ASSIGNMENT = /^sep53:(?:([0-9a-f]{128})|([A-Za-z0-9+/]{85}[AQgw]==))$/;
 const TX_FIELDS = 'digest network txHash ledger closedAt actor envelopeHash envelopeXdr sponsor';
 const POLICY_FIELDS = 'network sponsor maxFeeStroops validFrom expiresAt';
 const SCOPE = 'Work quality, factual claims, account holders’ identities, and attendance are outside scope. Delivery consent is outside scope for packages without signed permission.';
+const CONNECT_SCOPE = 'Work quality, factual claims, account holders’ identities, and attendance are outside scope.';
+// Version 2 verdicts carry this line whatever the result. It says what the verdict covers, nothing about the chain.
+const LIVENESS = 'Liveness: determined by the app; not checked by this verifier';
+const STATES = {
+  passed: 'passed',
+  declared: 'declared by the package, not corroborated',
+  'not checked': 'not checked',
+  UNAVAILABLE: 'UNAVAILABLE (the source gave no usable answer)',
+};
 
 class Rejected extends Error {}
 class Unavailable extends Error {}
@@ -157,15 +169,65 @@ async function readPolicy(path, network, present) {
   return { policy, windows: null };
 }
 
+// The version in index.json picks the rules, and nothing else does. No package is read again under the other
+// version's rules. An index that cannot be read is reported later, where version 1 reports it.
+async function readIndex(path) {
+  let index;
+  try {
+    index = parseJson(await readText(join(path, 'index.json'), MANIFEST_LIMIT));
+  } catch (error) {
+    return { version: 1, readIndexFile: () => { throw error; } };
+  }
+  const version = Object.hasOwn(Object(index), 'version') ? index.version : 1;
+  check(version === 1 || version === 2, 'unsupported-version');
+  return { version, readIndexFile: () => index };
+}
+
+// Adds the liveness scope line to the rejection of a version 2 package.
+async function inScope(version, work) {
+  try {
+    return await work();
+  } catch (error) {
+    if (version === 2 && error instanceof Rejected) error.scope = [LIVENESS];
+    throw error;
+  }
+}
+
+async function readTerms(path, files, digest) {
+  check(files.includes('terms'), 'missing-terms');
+  const termsPath = join(path, 'terms');
+  await directory(termsPath);
+  const entries = await names(termsPath, MAX_STEPS);
+  check(entries.every(name => name === digest + '.json'), 'unexpected-package-file');
+  check(entries.length === 1, 'missing-terms');
+  const text = await readText(join(termsPath, digest + '.json'), FILE_LIMIT);
+  parseJson(text);
+  let terms;
+  try {
+    terms = parseTerms(Buffer.from(text, 'utf8'));
+  } catch (error) {
+    throw new Rejected(error.message);
+  }
+  check(termsDigest(terms) === digest, 'terms-digest-mismatch');
+  return terms;
+}
+
 async function readPackage(path, givenPath, seen, expectedNetwork, expectedRoot) {
-  const files = await names(path, 5);
-  check(files.every(file => ['README.md', 'index.json', 'transactions.json', 'policy.json', 'receipts'].includes(file)),
-    'unexpected-package-file');
+  const { version, readIndexFile } = await readIndex(path);
+  return inScope(version, () => readContents(version, readIndexFile, path, givenPath, seen, expectedNetwork, expectedRoot));
+}
+
+async function readContents(version, readIndexFile, path, givenPath, seen, expectedNetwork, expectedRoot) {
+  const connect = version === 2;
+  const files = await names(path, connect ? MAX_STEPS : 5);
+  check(files.every(file => ['README.md', 'index.json', 'transactions.json', 'policy.json', 'receipts',
+    ...(connect ? ['terms'] : [])].includes(file)), 'unexpected-package-file');
   if (files.includes('README.md')) await readText(join(path, 'README.md'), FILE_LIMIT);
-  const index = parseJson(await readText(join(path, 'index.json'), MANIFEST_LIMIT));
+  const index = readIndexFile();
   const transactions = parseJson(await readText(join(path, 'transactions.json'), MANIFEST_LIMIT));
-  check(hasFields(index, INDEX_FIELDS) && index.version === 1 && typeof index.root === 'string' && DIGEST.test(index.root)
+  check(hasFields(index, connect ? INDEX_FIELDS + ' terms' : INDEX_FIELDS) && typeof index.root === 'string' && DIGEST.test(index.root)
     && Array.isArray(index.receipts) && index.receipts.length <= MAX_STEPS, 'invalid-index');
+  check(!connect || (typeof index.terms === 'string' && DIGEST.test(index.terms)), 'invalid-index');
   check(NETWORKS.has(index.network), 'wrong-network');
   for (const location of new Set([givenPath, path])) {
     const folder = basename(location);
@@ -179,8 +241,9 @@ async function readPackage(path, givenPath, seen, expectedNetwork, expectedRoot)
   const network = NETWORKS.get(index.network);
   for (const [position, step] of index.receipts.entries()) {
     const tx = transactions[position];
-    check(hasFields(step, position === 1 && Object.hasOwn(step, 'assignment') ? STEP_FIELDS + ' assignment' : STEP_FIELDS)
-      && hasFields(tx, TX_FIELDS), 'invalid-manifest-entry');
+    check(hasFields(step, !connect && position === 1 && Object.hasOwn(step, 'assignment') ? STEP_FIELDS + ' assignment' : STEP_FIELDS)
+      && hasFields(tx, connect ? TX_FIELDS + ' applicationOrder' : TX_FIELDS), 'invalid-manifest-entry');
+    check(!connect || (Number.isSafeInteger(tx.applicationOrder) && tx.applicationOrder >= 0), 'invalid-transaction-entry');
     try {
       buildIndexEntry({ digest: tx.digest, network: index.network, txHash: tx.txHash, ledger: tx.ledger,
         envelopeXdr: tx.envelopeXdr, rehearsal: false });
@@ -203,8 +266,9 @@ async function readPackage(path, givenPath, seen, expectedNetwork, expectedRoot)
   const expected = new Set(index.receipts.map(step => step.digest + '.json'));
   check(receipts.every(name => expected.has(name)), 'unexpected-receipt-file');
   check(receipts.length === expected.size, 'missing-receipt-file');
+  const terms = connect ? await readTerms(path, files, index.terms) : null;
   const { policy, windows } = await readPolicy(path, index.network, files.includes('policy.json'));
-  return { index, transactions, network, receiptsPath, policy, windows };
+  return { version, index, transactions, network, receiptsPath, terms, policy, windows };
 }
 
 // The package policy when the package has one; otherwise each transaction's repository window.
@@ -258,19 +322,24 @@ function verifyEnvelope(receipt, tx, network, policy) {
   check(Number.isFinite(closed), 'invalid-close-time');
   check(closed >= instant(policy.validFrom), 'sponsor-not-yet-valid');
   check(closed < instant(policy.expiresAt), 'sponsor-expired');
+  return { kind: receipt.kind, ledger: tx.ledger, applicationOrder: tx.applicationOrder, closedAt: closed,
+    bumpTo: operation.bumpTo, maxTime: inner.timeBounds?.maxTime };
 }
 
 async function verifyPackage(bundle) {
-  const { index, transactions, network, receiptsPath } = bundle;
+  const { version, index, transactions, network, receiptsPath, terms } = bundle;
+  const connect = version === 2;
   const policies = policiesFor(bundle);
   const receipts = [];
   for (const [position, step] of index.receipts.entries()) {
     const text = await readText(join(receiptsPath, step.digest + '.json'), FILE_LIMIT);
-    parseJson(text);
+    const signed = Object(parseJson(text)).version;
+    check(signed === version || ![1, 2].includes(signed), 'mixed-version');
     let receipt;
     try {
-      receipt = parseContribution(text);
+      receipt = connect ? parseConnectReceipt(text) : parseContribution(text);
     } catch (error) {
+      if (error.reason) throw new Rejected(error.reason);
       if (error.message === 'contribution: role must match kind') throw new Rejected('wrong-role');
       if (error.message === 'contribution: bytes must be canonical') throw new Rejected('noncanonical-json');
       throw new Rejected('invalid-receipt');
@@ -281,7 +350,7 @@ async function verifyPackage(bundle) {
       && transactions[position].actor === receipt.actor, 'receipt-index-mismatch');
     receipts.push(receipt);
   }
-  const chain = verifyChain(receipts);
+  const chain = connect ? verifyConnectChain(receipts) : verifyChain(receipts);
   check(chain.ok, chain.reason);
   check(receipts.every(receipt => receipt.kind !== 'CONTRIBUTE' || receipt.actor !== receipts[0].actor),
     'contributor-is-requester');
@@ -289,14 +358,26 @@ async function verifyPackage(bundle) {
   if (Object.hasOwn(index.receipts[1] ?? {}, 'assignment')) {
     verifyAssignment(index.receipts[1].assignment, receipts[0].actor, index.root, receipts[1].actor, index.network);
   }
-  check(receipts.at(-1)?.kind === 'ACCEPT', 'incomplete-chain');
+  check(connect || receipts.at(-1)?.kind === 'ACCEPT', 'incomplete-chain');
+  if (connect) {
+    const matched = matchConnectTerms(receipts[0], { terms, digest: index.terms, network: index.network });
+    check(matched.ok, matched.reason);
+  }
+  const anchors = [];
   for (const [position, tx] of transactions.entries()) {
     const policy = policies[position];
-    verifyEnvelope(receipts[position], tx, network, policy);
+    anchors.push(verifyEnvelope(receipts[position], tx, network, policy));
     const previous = transactions[position - 1];
-    check(!previous || (tx.ledger >= previous.ledger && instant(tx.closedAt) >= instant(previous.closedAt)),
+    check(connect || !previous || (tx.ledger >= previous.ledger && instant(tx.closedAt) >= instant(previous.closedAt)),
       'anchor-order-mismatch');
   }
+  if (!connect) return;
+  const anchored = verifyConnectAnchors(anchors);
+  check(anchored.ok, anchored.reason);
+  // What follows rests on values the package declares until the network corroborates them.
+  bundle.evidenceClass = chain.evidenceClass;
+  bundle.verdict = 'CHECKED OFFLINE';
+  bundle.checks = { inclusion: 'not checked', sevenDayLimit: 'declared', ledgerOrder: 'declared', orderInLedger: 'declared' };
 }
 
 async function verifyHorizon({ transactions, network }, request) {
@@ -321,25 +402,134 @@ async function verifyHorizon({ transactions, network }, request) {
   }
 }
 
+// Every answer is read before the verdict: a missing one never hides a step that another answer rejects.
+async function everyStep(transactions, ask) {
+  const outcomes = await Promise.allSettled(transactions.map(ask));
+  const failures = outcomes.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+  const failure = failures.find(error => !(error instanceof Unavailable)) ?? failures[0];
+  if (failure) throw failure;
+}
+
+// Stellar RPC getTransaction reports where the network applied a transaction inside its ledger. A transaction
+// older than the provider retains is NOT_FOUND there, which corroborates nothing.
+async function verifyOrder(tx, rpc, request) {
+  let actual;
+  try {
+    const response = await request(rpc, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: { hash: tx.txHash } }),
+    });
+    if (response.ok) actual = (await response.json())?.result;
+  } catch {}
+  if (!['SUCCESS', 'FAILED'].includes(actual?.status) || typeof actual.envelopeXdr !== 'string'
+    || !Number.isSafeInteger(actual.ledger) || !Number.isSafeInteger(actual.applicationOrder)) throw new Unavailable();
+  check(actual.status === 'SUCCESS' && actual.envelopeXdr === tx.envelopeXdr && actual.ledger === tx.ledger
+    && actual.applicationOrder === tx.applicationOrder, 'rpc-mismatch');
+}
+
+async function verifyConnectNetwork(bundle, rpc, request) {
+  const { transactions, checks } = bundle;
+  const ask = async (names, work) => {
+    let state = 'passed';
+    try {
+      await everyStep(transactions, work);
+    } catch (error) {
+      if (!(error instanceof Unavailable)) throw error;
+      state = 'UNAVAILABLE';
+    }
+    for (const name of names) checks[name] = state;
+    return state === 'passed';
+  };
+  const included = await ask(['inclusion', 'sevenDayLimit', 'ledgerOrder'],
+    tx => verifyHorizon({ ...bundle, transactions: [tx] }, request));
+  bundle.verdict = included ? 'VERIFIED' : 'UNAVAILABLE';
+  // Without confirmed inclusion the order inside a ledger says nothing.
+  if (rpc && included) await ask(['orderInLedger'], tx => verifyOrder(tx, rpc, request));
+  else if (rpc) checks.orderInLedger = 'UNAVAILABLE';
+}
+
+// Returns whether a source was missing. Version 1 keeps its behavior: the first outage ends the run.
+async function verifyNetwork(packages, rpc, request) {
+  let outage = false;
+  for (const bundle of packages) {
+    if (bundle.version === 2) {
+      await inScope(2, () => verifyConnectNetwork(bundle, rpc, request));
+      outage ||= bundle.verdict === 'UNAVAILABLE';
+      continue;
+    }
+    try {
+      await verifyHorizon(bundle, request);
+    } catch (error) {
+      const asked = packages.filter(({ version }) => version === 2);
+      if (!(error instanceof Unavailable) || asked.length === 0) throw error;
+      outage = true;
+    }
+  }
+  return outage;
+}
+
 function describePackage(bundle) {
-  const { index, transactions, policy } = bundle;
+  return bundle.version === 2 ? describeConnect(bundle) : describeContribution(bundle);
+}
+
+// One line per policy applied, in the order of the transactions that used it.
+function describePolicies(bundle) {
+  const { index, policy } = bundle;
   const authority = !policy ? 'repository policy (verifier/policy.json)'
     : index.network === MAINNET ? 'repository policy (verifier/policy.json), narrowed by the package publisher'
       : 'package publisher (policy.json)';
+  return [...new Set(policiesFor(bundle))].map(rule =>
+    `Sponsor policy: ${authority} | ${rule.maxFeeStroops} stroops per transaction | ${rule.validFrom} to ${rule.expiresAt} UTC`);
+}
+
+function describeSteps({ index, transactions }) {
+  return index.receipts.map(({ kind, role, account }, position) => {
+    const { txHash, sponsor } = transactions[position];
+    return `${kind} (${role}) ${account} | transaction ${txHash} | sponsor ${sponsor}`;
+  });
+}
+
+function describeConnect(bundle) {
+  const { index, verdict, evidenceClass, checks } = bundle;
+  return [
+    'Network: ' + index.network,
+    'Root: ' + index.root,
+    `Result: ${verdict} | evidence class: ${evidenceClass}`,
+    evidenceClass === 'completed'
+      ? 'The requester signed ACCEPT for a delivery in this chain.'
+      : 'Both accounts signed the agreement. It is not completed: the package has no ACCEPT, so it is not a contribution.',
+    'Terms: ' + index.terms,
+    'Signed bytes, signatures and chain rules: passed',
+    'Inclusion and success on the network: ' + STATES[checks.inclusion],
+    '7-day limit of the agreement: ' + STATES[checks.sevenDayLimit],
+    'Order of the steps across ledgers: ' + STATES[checks.ledgerOrder],
+    'Order of the steps inside one ledger: ' + STATES[checks.orderInLedger],
+    ...describePolicies(bundle),
+    ...describeSteps(bundle),
+    LIVENESS,
+    'Not checked by this verifier: whether the requester owned the need, whether another agreement won the same need and generation, and whether the agreement was left unfinished.',
+  ];
+}
+
+function describeContribution(bundle) {
+  const { index } = bundle;
   return [
     'Network: ' + index.network,
     'Root: ' + index.root,
     Object.hasOwn(index.receipts[1], 'assignment')
       ? `Delivery permission: checked (SEP-53, ${index.receipts[0].account})`
       : 'Delivery permission: none in package',
-    // One line per policy applied, in the order of the transactions that used it.
-    ...[...new Set(policiesFor(bundle))].map(rule =>
-      `Sponsor policy: ${authority} | ${rule.maxFeeStroops} stroops per transaction | ${rule.validFrom} to ${rule.expiresAt} UTC`),
-    ...index.receipts.map(({ kind, role, account }, position) => {
-      const { txHash, sponsor } = transactions[position];
-      return `${kind} (${role}) ${account} | transaction ${txHash} | sponsor ${sponsor}`;
-    }),
+    ...describePolicies(bundle),
+    ...describeSteps(bundle),
   ];
+}
+
+// The endpoint is the caller's choice: there is no default provider. Plain HTTP is for a local node.
+function validRpc(value) {
+  const url = URL.parse(value);
+  return url !== null && (url.protocol === 'https:'
+    || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)));
 }
 
 export async function run(args, request = fetch) {
@@ -348,7 +538,7 @@ export async function run(args, request = fetch) {
     try {
       parsed = parseArgs({ args, allowPositionals: true, options: {
         offline: { type: 'boolean' }, all: { type: 'boolean' },
-        network: { type: 'string' }, root: { type: 'string' },
+        network: { type: 'string' }, root: { type: 'string' }, rpc: { type: 'string' },
       } });
     } catch {
       throw new Rejected('usage');
@@ -358,6 +548,7 @@ export async function run(args, request = fetch) {
     const expectedNetwork = EXPECTED_NETWORK.get(values.network);
     check(values.network === undefined || expectedNetwork, 'usage');
     check(values.root === undefined || FOLDER_DIGEST.test(values.root), 'usage');
+    check(values.rpc === undefined || (!values.offline && validRpc(values.rpc)), 'usage');
     const expectedRoot = values.root?.toLowerCase();
     const givenRoot = resolve(positionals[0]);
     const root = await realpath(givenRoot).catch(() => { throw new Rejected('unsafe-directory'); });
@@ -372,17 +563,22 @@ export async function run(args, request = fetch) {
       const givenPath = values.all ? join(givenRoot, basename(path)) : givenRoot;
       packages.push(await readPackage(path, givenPath, seen, expectedNetwork, expectedRoot));
     }
-    for (const bundle of packages) await verifyPackage(bundle);
-    if (!values.offline) for (const bundle of packages) await verifyHorizon(bundle, request);
+    for (const bundle of packages) await inScope(bundle.version, () => verifyPackage(bundle));
+    const connect = packages.filter(({ version }) => version === 2);
+    const scope = connect.length === packages.length ? CONNECT_SCOPE : SCOPE;
+    if (!values.offline && await verifyNetwork(packages, values.rpc, request)) {
+      // A missing source keeps the result of the checks that were made.
+      return { code: 2, lines: ['UNAVAILABLE', ...connect.flatMap(describePackage), scope] };
+    }
     return { code: 0, lines: [
       values.offline ? 'CHECKED OFFLINE' : 'VERIFIED',
       ...(values.offline ? ['Horizon was not checked.'] : []),
       ...packages.flatMap(describePackage),
-      SCOPE,
+      scope,
     ] };
   } catch (error) {
     if (error instanceof Unavailable) return { code: 2, lines: ['UNAVAILABLE'] };
     const reason = error instanceof Rejected ? error.message : 'unreadable-package';
-    return { code: 1, lines: ['REJECTED ' + reason] };
+    return { code: 1, lines: ['REJECTED ' + reason, ...(error.scope ?? [])] };
   }
 }

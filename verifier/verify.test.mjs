@@ -8,10 +8,11 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Account, Asset, FeeBumpTransaction, Keypair, Memo, Networks, Operation, TransactionBuilder, xdr } from '@stellar/stellar-sdk/base';
 import contributions from '../src/contributions.js';
-import { runConditionMutants } from './mutations.mjs';
+import { LIVENESS, connectNetwork, extraCases, makeConnect, networkCases, offlineCases, outageLines } from './connect-cases.mjs';
+import { connectConditions, runConditionMutants } from './mutations.mjs';
 import pinned from './policy.json' with { type: 'json' };
 import { run } from './lib/chain.mjs';
 
@@ -111,14 +112,17 @@ function assign(bundle, { signer = requester, network = bundle.index.network, ro
 }
 
 async function writePackage(path, bundle) {
-  const { index, transactions, bytes, policy } = bundle;
+  const { index, transactions, bytes, policy, terms, extra } = bundle;
   await mkdir(join(path, 'receipts'), { recursive: true });
+  if (terms) await mkdir(join(path, 'terms'));
   await Promise.all([
     writeFile(join(path, 'index.json'), json(index)),
     writeFile(join(path, 'transactions.json'), json(transactions)),
     writeFile(join(path, 'policy.json'), json(policy)),
     writeFile(join(path, 'README.md'), '# Sample evidence\n'),
     ...[...bytes].map(([digest, text]) => writeFile(join(path, 'receipts', digest + '.json'), text)),
+    ...[...terms ?? []].map(([name, text]) => writeFile(join(path, 'terms', name), text)),
+    ...[...extra ?? []].map(([name, text]) => writeFile(join(path, name), text)),
   ]);
 }
 
@@ -433,11 +437,14 @@ const perStep = [0, 1, 2].flatMap(step => [
 ]);
 
 const source = (await readFile(new URL('./lib/chain.mjs', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-async function loadRun(code, policy = mainnetPolicy) {
+const connectUrl = import.meta.resolve('../src/connect.js');
+async function loadRun(code, policy = mainnetPolicy, connect = connectUrl) {
   const policyUrl = 'data:application/json,' + encodeURIComponent(JSON.stringify(policy));
   const module = code
     .replace("'../policy.json'", JSON.stringify(policyUrl))
     .replace("'../../src/contributions.js'", JSON.stringify(import.meta.resolve('../src/contributions.js')))
+    .replace("'../../src/connect.js'", JSON.stringify(connect))
+    .replace("'./terms.mjs'", JSON.stringify(import.meta.resolve('./lib/terms.mjs')))
     .replace("'@stellar/stellar-sdk/base'", JSON.stringify(import.meta.resolve('@stellar/stellar-sdk/base')));
   return (await import('data:text/javascript;base64,' + Buffer.from(module).toString('base64'))).run;
 }
@@ -446,15 +453,15 @@ async function prepare(work, number, options) {
   const { network, signedNetwork, edit, files, receipt, anchor: editAnchor, kinds, batch, request, reply, respond } = options;
   let path = join(work, String(number));
   if (options.parent) path = join(path, options.parent, 'package');
-  const bundle = makePackage({ network, signedNetwork, editReceipt: receipt, kinds, close: options.close,
-    editAnchor: position => options.anchors?.(position)
+  const bundle = options.connect ? makeConnect(options) : makePackage({ network, signedNetwork, editReceipt: receipt, kinds,
+    close: options.close, editAnchor: position => options.anchors?.(position)
       ?? (position === (options.step ?? 0) ? editAnchor?.() : undefined) });
   edit?.(bundle);
   const bundles = [bundle];
   let target;
   if (batch) {
     await mkdir(path);
-    if (['receipt', 'transaction', 'valid', 'invalid-layout', 'invalid-local', 'invalid-horizon'].includes(batch)) {
+    if (['receipt', 'transaction', 'valid', 'valid-layout', 'invalid-layout', 'invalid-local', 'invalid-horizon'].includes(batch)) {
       const second = makePackage({ tag: 'Second chain' });
       if (batch === 'receipt') {
         second.bytes.delete(second.index.root);
@@ -472,6 +479,7 @@ async function prepare(work, number, options) {
       }
       bundles.push(second);
     }
+    if (batch === 'mixed') bundles.push(makeConnect());
     if (batch === 'valid') await writeFile(join(path, 'README.md'), '# Sample batch\n');
     if (batch === 'linked-child') {
       await writePackage(path + '-target', bundle);
@@ -487,6 +495,10 @@ async function prepare(work, number, options) {
         await writeFile(join(path, last.index.root, 'receipts', last.index.root + '.json'), last.bytes.get(last.index.root) + '\n');
       }
       if (batch === 'invalid-horizon') target = last.transactions[0];
+      if (options.failedAfterOutage) {
+        const lost = last.transactions[0].txHash;
+        options = { ...options, request: async url => ({ ok: false, status: url.endsWith(lost) ? 404 : 503 }) };
+      }
       if (batch === 'digest-file') await writeFile(join(path, OTHER_DIGEST), '');
       if (batch === 'unknown-folder') await mkdir(join(path, 'unpublished'));
     }
@@ -520,11 +532,11 @@ async function prepare(work, number, options) {
   }
   return { path, bundles, args: options.args ?? [
     ...(batch ? ['--all'] : []), ...(options.offline ? ['--offline'] : []), ...(options.flags?.(bundle) ?? []), path,
-  ], request: request ?? horizon(bundles, tx => {
+  ], request: options.request ?? request ?? (options.connect || batch === 'mixed' ? connectNetwork(bundles, options) : horizon(bundles, tx => {
     if (tx === target) return { ledger: 299 };
     return options.step === undefined || tx === bundle.transactions[options.step] ? reply?.(tx) : {};
   }, (tx, requestOptions, response) => tx === bundle.transactions[options.step]
-    ? respond?.(tx, requestOptions, response) ?? response : response),
+    ? respond?.(tx, requestOptions, response) ?? response : response)),
   policy: options.repository ?? (network === MAINNET && !options.production ? mainnetPolicy : pinned),
   swapped: options.swapped, mockLink };
 }
@@ -558,6 +570,12 @@ async function outcome(runVerifier, fixture) {
       syncBuiltinESMExports();
     }
   }
+}
+
+// Whether a mutant gives the result of the case, down to the evidence class and the state of each check.
+function sameResult(actual, { expected, code, evidenceClass, lines = [] }) {
+  return actual.lines[0] === expected && actual.code === code && lines.every(line => actual.lines.includes(line))
+    && (!evidenceClass || actual.lines.includes(`Result: ${expected} | evidence class: ${evidenceClass}`));
 }
 
 test('contribution evidence', async t => {
@@ -611,6 +629,14 @@ test('contribution evidence', async t => {
       fileLink: ({ index }) => file === 'individual receipt' ? join('receipts', index.root + '.json') : file,
     }])].map(([label, reason, options]) =>
       [label, reason === 'UNAVAILABLE' ? reason : reject(reason), options]),
+    ['Batch outage before a failed package', 'UNAVAILABLE', { batch: 'valid-layout', failedAfterOutage: true }],
+    ['Unsupported version 3 index', reject('unsupported-version'), { edit: ({ index }) => { index.version = 3; } }],
+    ['Version 1 and version 2 packages in one batch', VALID, { batch: 'mixed' }],
+    ['Version 1 and version 2 packages with Horizon down', 'UNAVAILABLE', {
+      batch: 'mixed', respond: () => ({ ok: false, status: 503 }), lines: outageLines,
+    }],
+    ...[...offlineCases, ...networkCases, ...extraCases].map(({ label, expected, evidenceClass, options }) =>
+      [label, expected, { ...options, evidenceClass }]),
   ];
   const fixtures = [];
   for (const [position, [label, expected, options]] of cases.entries()) {
@@ -623,6 +649,24 @@ test('contribution evidence', async t => {
       const code = expected === 'UNAVAILABLE' ? 2 : expected.startsWith('REJECTED') ? 1 : 0;
       assert.equal(actual.code, code);
       if (expected === OFFLINE) assert.equal(actual.lines[1], 'Horizon was not checked.');
+      const connect = fixture.bundles.filter(({ index }) => index.version === 2);
+      const scoped = actual.lines.filter(line => line === LIVENESS).length;
+      if (options.connect && code === 1) {
+        assert.deepEqual(actual.lines.slice(1), ['unsupported-version', 'usage'].some(reason => expected === reject(reason))
+          || connect.length === 0 ? [] : [LIVENESS]);
+      } else if (connect.length === 0) {
+        // Version 1 verdicts do not change: no scope line, and nothing after a rejection or an outage.
+        assert.equal(scoped, 0);
+        if (code !== 0) assert.equal(actual.lines.length, 1);
+      } else if (code !== 1) {
+        assert.equal(scoped, connect.length);
+        if (options.evidenceClass) assert.ok(actual.lines.includes(`Result: ${expected} | evidence class: ${options.evidenceClass}`));
+        const text = actual.lines.join('\n');
+        assert.equal(text.includes('it is not a contribution'), options.evidenceClass === 'agreement');
+        assert.ok(actual.lines.includes('Not checked by this verifier: whether the requester owned the need, whether another'
+          + ' agreement won the same need and generation, and whether the agreement was left unfinished.'));
+        for (const line of options.lines ?? []) assert.ok(actual.lines.includes(line), line + ' is not in\n' + text);
+      }
       if (actual.code === 0) {
         for (const { index, transactions } of fixture.bundles) {
           assert.ok(actual.lines.includes('Network: ' + index.network));
@@ -643,7 +687,7 @@ test('contribution evidence', async t => {
         }
         if (label === 'Valid testnet chain') assert.match(actual.lines.join('\n'), /package publisher/);
       }
-      fixtures.push({ ...fixture, label, expected, code });
+      fixtures.push({ ...fixture, label, expected, code, evidenceClass: options.evidenceClass, lines: options.lines });
     });
   }
   assert.equal(fixtures.length, cases.length);
@@ -711,7 +755,7 @@ test('contribution evidence', async t => {
       const code = source.slice(0, match.index) + disabled + source.slice(match.index + match[0].length)
         + '\nfunction skipCheck() {}\n';
       const candidates = fixtures.filter(fixture => fixture.expected === reject(guard)
-        || (guard === 'chain-rules' && ['first-not-request', 'broken-prev'].some(reason =>
+        || (guard === 'chain-rules' && ['first-not-request', 'broken-prev', 'terms-party-mismatch', 'agree-after-expiry'].some(reason =>
           fixture.expected === reject(reason))));
       let killedBy;
       for (const fixture of candidates) {
@@ -734,9 +778,29 @@ test('contribution evidence', async t => {
       for (const fixture of selected) {
         const mutant = await loadRun(code, fixture.policy);
         const actual = await outcome(mutant, fixture);
-        if (actual.lines[0] !== fixture.expected || actual.code !== fixture.code) return fixture.label;
+        if (!sameResult(actual, fixture)) return fixture.label;
       }
     });
+  });
+  const connectSource = (await readFile(new URL(connectUrl), 'utf8')).replaceAll('\r\n', '\n');
+  let connectMutants;
+  await t.test('Connect rule mutants', async () => {
+    let number = 0;
+    connectMutants = await runConditionMutants(connectSource, async (code, candidate) => {
+      const file = join(work, `connect-${number++}.cjs`);
+      await writeFile(file, code.replace(/require\('\.\/([a-z]+\.js)'\)/g, (_, name) =>
+        `require(${JSON.stringify(fileURLToPath(new URL(name, connectUrl)))})`));
+      const mutant = await loadRun(source, mainnetPolicy, pathToFileURL(file).href);
+      const selected = fixtures.filter(({ label }) => label.startsWith('Connect ' + candidate));
+      assert.ok(selected.length > 0, 'missing mutant fixture: ' + candidate);
+      // Every fixture of the case must notice: the partial package and the complete chain share the rule.
+      const noticed = [];
+      for (const fixture of selected) {
+        const actual = await outcome(mutant, fixture);
+        if (!sameResult(actual, fixture)) noticed.push(fixture.label);
+      }
+      return noticed.length === selected.length ? noticed.join('; ') : undefined;
+    }, connectConditions);
   });
   if (process.argv.includes('--record')) {
     const killed = conditions.filter(({ killedBy }) => killedBy).length;
@@ -746,6 +810,10 @@ test('contribution evidence', async t => {
       'The suite uses generated accounts and simulated Horizon responses. The mainnet success fixture substitutes only the pinned sponsor public key in memory.',
       '',
       'CLI tests exercise the process exit code and output through a directory link. The native file-symlink test requires permission to create symlinks. File guards use simulated link metadata on Windows when native symlinks are unavailable.',
+      '',
+      'Cases named "Connect" are version 2 packages, an agreement signed before the work, with simulated Horizon and Stellar RPC responses. "(agreement)" is the partial package and "(completed)" the whole chain with the same REQUEST and AGREE. The offline cases are also published as files in [`vectors/connect/`](vectors/connect), except the ones that need a file system or a flag.',
+      '',
+      'An `agreement` result shows that two accounts signed the same terms. It does not show that the work was done, and it is not a contribution. No result says whether an agreement is the live one for its need. Every Connect case here uses generated accounts: no Connect receipt is signed on mainnet yet, and the testnet check of time bounds on a fee-bump anchor is still to be done.',
       '',
       '| Case | Output |',
       '| --- | --- |',
@@ -762,6 +830,14 @@ test('contribution evidence', async t => {
       '| Mutation | Test or survivor explanation |',
       '| --- | --- |',
       ...conditions.map(({ name, killedBy, explanation }) => '| ' + name + ' | ' + (killedBy ?? 'Survived: ' + explanation) + ' |'),
+      '',
+      '## Connect rule mutants in src/connect.js (' + connectMutants.filter(({ killedBy }) => killedBy).length + '/' + connectMutants.length + ' killed)',
+      '',
+      'A mutant counts as killed only when every package of the case detects it, the partial one and the complete one.',
+      '',
+      '| Mutation | Tests or survivor explanation |',
+      '| --- | --- |',
+      ...connectMutants.map(({ name, killedBy, explanation }) => '| ' + name + ' | ' + (killedBy ?? 'Survived: ' + explanation) + ' |'),
       '',
     ].join('\n');
     await writeFile(new URL('./RESULTS.md', import.meta.url), result);

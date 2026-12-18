@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "root": "adae2b0ce3a965f4db3a2e1cf9e77e075edf3b6617fc3bdbf0c812d8a2bb254b",
+  "network": "stellar:testnet",
+  "terms": "aa992ce0889cece8d3d866c31cb7d9ac11233c19afa05dcb12244f80d165b81f",
+  "receipts": [
+    {
+      "digest": "adae2b0ce3a965f4db3a2e1cf9e77e075edf3b6617fc3bdbf0c812d8a2bb254b",
+      "kind": "REQUEST",
+      "role": "requester",
+      "account": "GDBWPSN4FMCJKUKPQ5QBZENAC77HBXDNOASM4LQ33ALDIG7NJNI7SPXJ",
+      "prev": null,
+      "txHash": "175d495b76dcf22adf3d9856a4dd3f3063207bc3f4dfbbecc10c27bb23eb17a9",
+      "ledger": 5000,
+      "explorer": "https://stellar.expert/explorer/testnet/tx/175d495b76dcf22adf3d9856a4dd3f3063207bc3f4dfbbecc10c27bb23eb17a9"
+    },
+    {
+      "digest": "e9754ed476344039b6c353f0ed759c40d32d9b6ffcdf825571048070223b387d",
+      "kind": "AGREE",
+      "role": "contributor",
+      "account": "GAJYDFD3EGG4OGZPLMROSYPMINLTNCNWLKIINEJAMYE3M7UF22XJTG6S",
+      "prev": "adae2b0ce3a965f4db3a2e1cf9e77e075edf3b6617fc3bdbf0c812d8a2bb254b",
+      "txHash": "7eb9717e91b02ffc7b2d9eadab60c423034dcdfc60b3f72091cedba588cb3d48",
+      "ledger": 5010,
+      "explorer": "https://stellar.expert/explorer/testnet/tx/7eb9717e91b02ffc7b2d9eadab60c423034dcdfc60b3f72091cedba588cb3d48"
+    }
+  ]
+}

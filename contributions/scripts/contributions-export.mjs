@@ -108,7 +108,7 @@ async function writePackage(out, bundle, force) {
   const saved = join(stage, 'previous');
   const next = join(stage, 'next');
   const paths = ['receipts', 'transactions.json', 'index.json', 'README.md',
-    ...(bundle.index.purpose === 'focus-attendance' ? [] : ['policy.json'])];
+    ...(bundle.index.purpose === 'focus-attendance' ? [] : ['policy.json']), 'terms'];
   const moved = [];
   const installed = [];
   let preserveStage = false;
@@ -122,7 +122,12 @@ async function writePackage(out, bundle, force) {
     await json('transactions', bundle.transactions);
     await json('index', bundle.index);
     if (bundle.policy) await json('policy', bundle.policy);
-    await writeFile(join(next, 'README.md'), bundle.index.purpose === 'focus-attendance' ? attendanceReadme : readme);
+    if (bundle.terms) {
+      await mkdir(join(next, 'terms'));
+      await writeFile(join(next, 'terms', bundle.terms.digest + '.json'), bundle.terms.bytes);
+    }
+    await writeFile(join(next, 'README.md'), bundle.readme ?? (bundle.index.purpose === 'focus-attendance' ? attendanceReadme : readme));
+    await bundle.verify?.(next);
     for (const path of paths) {
       try {
         await rename(join(out, path), join(saved, path));
@@ -131,6 +136,7 @@ async function writePackage(out, bundle, force) {
         if (error.code !== 'ENOENT') throw error;
       }
       if (path === 'policy.json' && !bundle.policy) continue;
+      if (path === 'terms' && !bundle.terms) continue;
       await rename(join(next, path), join(out, path));
       installed.push(path);
     }
@@ -148,16 +154,27 @@ async function writePackage(out, bundle, force) {
   }
 }
 
+// The agreement mode reads rules from the rest of this repository, so it loads only when it is asked for.
+async function readAgreement(options) {
+  const { agreementReadme, buildAgreementPackage, verifyAgreementPackage } = await import('./agreement-package.mjs');
+  return { ...await buildAgreementPackage(options), readme: agreementReadme,
+    verify: path => verifyAgreementPackage(path, options.root) };
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
     network: { type: 'string' }, chain: { type: 'string' }, attendance: { type: 'string' }, out: { type: 'string' },
+    agreement: { type: 'string' }, rpc: { type: 'string' },
     origin: { type: 'string', default: 'https://vespi.xyz' }, force: { type: 'boolean' },
     'public-text-reviewed': { type: 'boolean' },
     'max-fee-stroops': { type: 'string' }, 'valid-from': { type: 'string' }, 'expires-at': { type: 'string' },
   } });
-  const { chain: root, attendance, out, force } = values;
+  const { chain: root, attendance, agreement, rpc, out, force } = values;
   if (!root || !chainDigestPattern.test(root) || (attendance !== undefined && !chainDigestPattern.test(attendance)) || !out || !values.network) {
     throw new Error('usage: --network mainnet|testnet --chain <request-digest> [--attendance <attestation-digest>] --out <directory> [--origin <url>] [--force] [--public-text-reviewed]');
+  }
+  if ((agreement !== undefined || rpc !== undefined) && (!agreement || attendance !== undefined || values.network !== 'testnet' || !rpc?.startsWith('https://'))) {
+    throw new Error('agreement export requires --network testnet --agreement <evidence directory> --rpc <https URL of a testnet Stellar RPC>, without --attendance');
   }
   const network = parseContributionNetwork(values.network);
   let policyLimits;
@@ -179,8 +196,10 @@ async function main() {
   const destination = resolve(out);
   if (dirname(destination) === destination) throw new Error('--out must name a package directory');
   await checkOutput(destination, force);
-  const bundle = await buildEvidencePackage({ origin, root, network, attendance, policyLimits });
+  const bundle = agreement ? await readAgreement({ evidence: resolve(agreement), root, rpc, policyLimits })
+    : await buildEvidencePackage({ origin, root, network, attendance, policyLimits });
   for (const { account, statement, comment } of bundle.receipts) console.log(JSON.stringify({ account, statement, comment }));
+  if (bundle.terms) console.log(bundle.terms.bytes.toString('utf8'));
   if (!values['public-text-reviewed']) {
     throw new Error(attendance
       ? 'Review the event record and attendance statement above before rerunning with --public-text-reviewed.'

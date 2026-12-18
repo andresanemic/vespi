@@ -1,0 +1,7 @@
+{
+  "network": "stellar:testnet",
+  "sponsor": "GDCA7TM7QPL76CLO3FK4BZRX7EVVG4II3HNHRQBNXX4NDTVMPS2L3HB5",
+  "maxFeeStroops": 200,
+  "validFrom": "2026-12-18T00:00:00.000Z",
+  "expiresAt": "2027-02-28T23:59:59.000Z"
+}

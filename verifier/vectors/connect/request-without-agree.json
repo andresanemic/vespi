@@ -1,0 +1,40 @@
+{
+  "ledger": {
+    "successful": true,
+    "hash": "175d495b76dcf22adf3d9856a4dd3f3063207bc3f4dfbbecc10c27bb23eb17a9",
+    "ledger": 5000,
+    "created_at": "2026-12-21T16:00:00Z",
+    "source_account": "GDBWPSN4FMCJKUKPQ5QBZENAC77HBXDNOASM4LQ33ALDIG7NJNI7SPXJ",
+    "source_account_sequence": "101",
+    "fee_account": "GDCA7TM7QPL76CLO3FK4BZRX7EVVG4II3HNHRQBNXX4NDTVMPS2L3HB5",
+    "fee_charged": "200",
+    "max_fee": "200",
+    "operation_count": 1,
+    "envelope_xdr": "AAAABQAAAADED82fg9f/CW7ZVcDmN/krU3EI2dp4wC29+NHOrHy0vQAAAAAAAADIAAAAAgAAAADDZ8m8KwSVUU+HYByRoBf+cNxtcCTOLhvYFjQb7UtR+QAAAGQAAAAAAAAAZQAAAAEAAAAAAAAAAAAAAABrKU14AAAAA62uKwzjqWX02zouHPnnfgde3ztmF/w72/DIEtiiuyVLAAAAAQAAAAAAAAALAAAAAAAAAAAAAAAAAAAAAe1LUfkAAABAEtFQsKvqfDMcoEmv29exhLH539k0eVWjUHV4BRaAaEIArzjq99OVuy7pLV8CdCwVswlAgI3qecXhy3MseWpkDwAAAAAAAAABrHy0vQAAAECV4SHPrzKIS9GxPC6qXDU0cfyMF5jn+FA2/W274uEwAKUMCo/mYrNEULoOoTekHZl0zFT0r6pjLDkGA/aYqx8K",
+    "memo_type": "hash",
+    "memo": "ra4rDOOpZfTbOi4c+ed+B17fO2YX/Dvb8MgS2KK7JUs=",
+    "signatures": [
+      "leEhz68yiEvRsTwuqlw1NHH8jBeY5/hQNv1tu+LhMAClDAqP5mKzRFC6DqE3pB2ZdMxU9K+qYyw5BgP2mKsfCg=="
+    ],
+    "preconditions": {
+      "timebounds": {
+        "min_time": "0",
+        "max_time": "1797868920"
+      }
+    },
+    "fee_bump_transaction": {
+      "hash": "175d495b76dcf22adf3d9856a4dd3f3063207bc3f4dfbbecc10c27bb23eb17a9"
+    },
+    "inner_transaction": {
+      "hash": "af1faeb0fc0ea2ab8e268635ed6dc031045cf60207032b31f78c9b79dc72cbf1",
+      "max_fee": "100",
+      "signatures": [
+        "EtFQsKvqfDMcoEmv29exhLH539k0eVWjUHV4BRaAaEIArzjq99OVuy7pLV8CdCwVswlAgI3qecXhy3MseWpkDw=="
+      ]
+    }
+  },
+  "heldByTheTwoParties": {
+    "receipt": "{\"actor\":\"GDBWPSN4FMCJKUKPQ5QBZENAC77HBXDNOASM4LQ33ALDIG7NJNI7SPXJ\",\"chain\":null,\"comment\":null,\"counterparty\":\"GAJYDFD3EGG4OGZPLMROSYPMINLTNCNWLKIINEJAMYE3M7UF22XJTG6S\",\"createdAt\":\"2026-12-21T16:00:00.000Z\",\"evidence\":null,\"kind\":\"REQUEST\",\"prev\":null,\"role\":\"requester\",\"statement\":\"Sample REQUEST 0\",\"subject\":null,\"terms\":\"aa992ce0889cece8d3d866c31cb7d9ac11233c19afa05dcb12244f80d165b81f\",\"version\":2}",
+    "terms": "{\"contributor\":\"GAJYDFD3EGG4OGZPLMROSYPMINLTNCNWLKIINEJAMYE3M7UF22XJTG6S\",\"deliverable\":\"A Spanish translation of the six-step guide.\",\"dueBy\":\"2027-01-15T15:00:00.000Z\",\"generation\":1,\"need\":\"translate-the-guide\",\"network\":\"stellar:testnet\",\"requester\":\"GDBWPSN4FMCJKUKPQ5QBZENAC77HBXDNOASM4LQ33ALDIG7NJNI7SPXJ\",\"review\":\"The requester reads it against the original.\",\"version\":1}"
+  }
+}

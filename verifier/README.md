@@ -19,14 +19,58 @@ The verifier checks canonical receipt bytes, SHA-256 memo anchors, distinct requ
 
 A contribution entry can include an `assignment` with the requester's SEP-53 signature permitting the contributor to deliver on that chain and network. The verifier checks the signature whenever the field is present. Packages signed with a passkey omit this field.
 
+### Agreements (Vespi Connect)
+
+A package whose `index.json` says `version: 2` holds an agreement that two accounts signed before the work started: a REQUEST that names the other account, its AGREE, and later the deliveries and the ACCEPT. The rules are in [`docs/CONTRIBUTIONS_CONNECT_V1.md`](../docs/CONTRIBUTIONS_CONNECT_V1.md). The version in the index picks the rules, and a package is never read again under the other version's rules. Version 1 packages give the same output as before.
+
+No Connect receipt is signed on mainnet yet. The check on testnet of how time bounds apply to a fee-bump anchor has to be done first. The examples in this repository use generated accounts and simulated ledgers, so they verify offline only:
+
+~~~sh
+node verifier/verify.mjs --offline verifier/vectors/connect/agreement
+node verifier/verify.mjs --offline verifier/vectors/connect/completed
+~~~
+
+A version 2 package adds `terms/<digest>.json`, the terms both accounts signed, and records `applicationOrder`, the position of each transaction inside its ledger. Besides the checks above, the verifier requires an AGREE by the named account for that REQUEST and those terms, closed no more than 7 days after the REQUEST, an upper time bound on every anchor, and a `bumpSequence` to zero.
+
+The verdict states an evidence class for each package:
+
+- `agreement`: both accounts signed the same terms and there is no ACCEPT. The agreement is not completed and is not a contribution.
+- `completed`: the requester signed ACCEPT for a delivery in the chain.
+
+It also states what each check rests on, because that depends on the sources you ask:
+
+| | `--offline` | Horizon (default) | Horizon and `--rpc <url>` |
+|---|---|---|---|
+| Signed bytes, signatures and chain rules | checked | checked | checked |
+| Inclusion and success on the network | not checked | checked | checked |
+| 7-day limit of the agreement | on declared times | checked | checked |
+| Order of the steps across ledgers | declared | checked | checked |
+| Order of the steps inside one ledger | declared | declared | checked |
+
+`--rpc` takes the URL of a Stellar RPC server for the network of the package. There is no default provider. An RPC server keeps a limited history (its documentation gives about 7 days as the stock setting), so it may not know an older transaction. If RPC gives no usable answer, the order inside one ledger is reported as `UNAVAILABLE` and the verdict stands. If Horizon gives none, the verdict is `UNAVAILABLE` and the checks made without it keep their result. Source: Stellar developer documentation, [`getTransaction`](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getTransaction), read on 2026-12-18.
+
+Every version 2 verdict carries the line `Liveness: determined by the app; not checked by this verifier`. A verdict does not say whether the requester owned the need, whether another agreement won the same need, whether the agreement was left unfinished, or whether the work was good.
+
+### Results
+
 - `VERIFIED` (0) means the local checks and Horizon checks passed.
 - `CHECKED OFFLINE` (0) means the local checks passed without Horizon.
 - `REJECTED <reason>` (1) identifies invalid evidence.
-- `UNAVAILABLE` (2) means Horizon could not provide a usable response.
+- `UNAVAILABLE` (2) means Horizon could not provide a usable response. For version 2 packages the checks that were made follow.
 
-A passing verdict lists the network, root, accounts and roles, transactions, sponsor, and policy source. Each package also gets `Delivery permission: checked (SEP-53, <account>)`, identifying the signing requester, or `Delivery permission: none in package`. Delivery consent is outside scope for packages without signed permission. Attendance, work quality, factual claims, and account holders' identities are outside scope.
+A passing verdict lists the network, root, accounts and roles, transactions, sponsor, and policy source. Each version 1 package also gets `Delivery permission: checked (SEP-53, <account>)`, identifying the signing requester, or `Delivery permission: none in package`. Delivery consent is outside scope for packages without signed permission. Attendance, work quality, factual claims, and account holders' identities are outside scope.
 
-The verifier uses only `@stellar/stellar-sdk/base` from the pinned SDK and Node's `fetch` for Horizon. Run `npm audit --omit=dev --prefix verifier` to check known advisories in the installed dependency tree. Evidence validation is covered by the verifier suite.
+The verifier uses only `@stellar/stellar-sdk/base` from the pinned SDK and Node's `fetch` for Horizon and Stellar RPC. Run `npm audit --omit=dev --prefix verifier` to check known advisories in the installed dependency tree. Evidence validation is covered by the verifier suite.
+
+### Vectors and tests
+
+[`vectors/connect/`](vectors/connect) has two package directories, `agreement` and `completed`, and one file per case in `cases/`. Each case gives the expected first line of `--offline` and the files of its packages: the partial package and the complete chain when the rule applies to both, with the same REQUEST and AGREE. `request-without-agree.json` has the ledger record of a named REQUEST that nobody accepted, next to the bytes only the two parties hold. The suite checks that the record shows what the contract lists and nothing about the named account or the terms. `npm run vectors --prefix verifier` writes all of them again with new accounts.
+
+`contributions/scripts/contributions-export.mjs` has an agreement mode that captures a partial package from testnet. It reads the receipts and terms from a local test index, takes the transactions from Horizon and their order from RPC, and writes a package only if this verifier reads it as an agreement. It has run against simulated sources only:
+
+~~~sh
+node contributions/scripts/contributions-export.mjs --network testnet --chain ROOT --agreement EVIDENCE_DIRECTORY --rpc RPC_URL --max-fee-stroops MAX --valid-from START --expires-at END --out OUTPUT_DIRECTORY
+~~~
 
 Run `npm test --prefix verifier` for generated chains and simulated Horizon.
 Run `npm run record --prefix verifier` to reproduce [RESULTS.md](RESULTS.md).

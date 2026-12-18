@@ -6,8 +6,9 @@
     "node": "24.x"
   },
   "scripts": {
-    "test": "node --test verify.test.mjs terms.test.mjs",
-    "record": "node verify.test.mjs --record"
+    "test": "node --test verify.test.mjs terms.test.mjs connect.test.mjs",
+    "record": "node verify.test.mjs --record",
+    "vectors": "node record-vectors.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "16.4.1"
