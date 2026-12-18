@@ -16,16 +16,31 @@ import pinned from './policy.json' with { type: 'json' };
 import { run } from './lib/chain.mjs';
 
 const { canonicalBytes } = contributions;
-const [requester, contributor, sponsor, other] = Array.from({ length: 4 }, () => Keypair.random());
-const MAINNET = pinned.network;
+const [requester, contributor, sponsor, other, retired] = Array.from({ length: 5 }, () => Keypair.random());
+const MAINNET = pinned[0].network;
 const TESTNET = 'stellar:testnet';
 const VALID = 'VERIFIED';
 const OFFLINE = 'CHECKED OFFLINE';
 const CLOSE = '2026-11-24T16:00:00Z';
 const INSTANT = '2026-11-24T15:59:00.000Z';
 const OTHER_DIGEST = 'f'.repeat(64);
-const mainnetPolicy = { ...pinned, sponsor: sponsor.publicKey() };
-const testnetPolicy = { ...mainnetPolicy, network: TESTNET, maxFeeStroops: 200 };
+const mainnetPolicy = pinned.map(window => ({ ...window, sponsor: sponsor.publicKey() }));
+const testnetPolicy = { ...mainnetPolicy[0], network: TESTNET, maxFeeStroops: 200 };
+// Two repository windows with different rules: the retired sponsor account and a high fee ceiling until
+// the rotation at CLOSE, then the current sponsor account with a lower ceiling.
+const ROTATION = '2026-11-24T16:00:00.000Z';
+const history = [
+  { network: MAINNET, sponsor: retired.publicKey(), maxFeeStroops: 10000,
+    validFrom: '2026-11-23T00:00:00.000Z', expiresAt: ROTATION },
+  { network: MAINNET, sponsor: sponsor.publicKey(), maxFeeStroops: 200,
+    validFrom: ROTATION, expiresAt: '2027-02-28T23:59:59.000Z' },
+];
+// The three anchors of a package that starts here close at :57, :58 and :59, before the rotation.
+const BEFORE_ROTATION = '2026-11-24T15:59:57Z';
+const rotated = (options = {}) => ({ network: MAINNET, repository: history,
+  files: path => unlink(join(path, 'policy.json')), ...options });
+const narrowed = (policy, options = {}) => ({ network: MAINNET, repository: history,
+  edit: bundle => Object.assign(bundle.policy, policy), ...options });
 const passphrase = network => network === MAINNET ? Networks.PUBLIC : Networks.TESTNET;
 const host = network => network === MAINNET ? 'https://horizon.stellar.org' : 'https://horizon-testnet.stellar.org';
 const explorer = (network, hash) =>
@@ -57,7 +72,7 @@ function anchor(actor, digest, network, position, edits = {}) {
 }
 
 function makePackage({ tag = 'Sample', network = TESTNET, signedNetwork = network, editReceipt, editAnchor,
-  kinds = ['REQUEST', 'CONTRIBUTE', 'ACCEPT'] } = {}) {
+  kinds = ['REQUEST', 'CONTRIBUTE', 'ACCEPT'], close = CLOSE } = {}) {
   const index = { version: 1, root: null, network, receipts: [] };
   const transactions = [];
   const bytes = new Map();
@@ -78,14 +93,14 @@ function makePackage({ tag = 'Sample', network = TESTNET, signedNetwork = networ
     const signer = [requester, contributor, other].find(key => key.publicKey() === receipt.actor) ?? actor;
     const signed = anchor(signer, digest, signedNetwork, position, editAnchor?.(position));
     const ledger = 300 + position;
-    const closedAt = new Date(Date.parse(CLOSE) + 1000 * position).toISOString().replace('.000Z', 'Z');
+    const closedAt = new Date(Date.parse(close) + 1000 * position).toISOString().replace('.000Z', 'Z');
     const { txHash } = signed;
     index.receipts.push({ digest, kind, role: receipt.role, account: receipt.actor, prev: receipt.prev,
       txHash, ledger, explorer: explorer(network, txHash) });
     transactions.push({ digest, network, txHash, ledger, closedAt, actor: receipt.actor,
       envelopeHash: txHash, envelopeXdr: signed.envelopeXdr, sponsor: signed.sponsor });
   }
-  return { index, transactions, bytes, policy: { ...(network === MAINNET ? mainnetPolicy : testnetPolicy) } };
+  return { index, transactions, bytes, policy: { ...(network === MAINNET ? mainnetPolicy[0] : testnetPolicy) } };
 }
 
 function assign(bundle, { signer = requester, network = bundle.index.network, root = bundle.index.root,
@@ -332,6 +347,52 @@ const additional = [
   } }],
 ];
 
+// The repository policy is a list of windows. Each transaction is checked against the window that contains
+// its close time, so these cases tell historical selection apart from one widened window.
+const historyRejections = [
+  ['Historical window rejects the rotated sponsor', 'sponsor-mismatch', rotated({ close: BEFORE_ROTATION })],
+  ['Current window rejects the retired sponsor', 'sponsor-mismatch', rotated({
+    close: '2026-12-10T00:00:00Z', anchors: () => ({ payer: retired }),
+  })],
+  ['Current window rejects the historical fee ceiling', 'fee-over-limit', rotated({
+    close: '2026-12-10T00:00:00Z', anchors: () => ({ fee: '1000' }),
+  })],
+  ['Retired sponsor rejected at the exact end of its window', 'sponsor-mismatch', rotated({
+    close: '2026-11-24T15:59:58Z', anchors: () => ({ payer: retired }),
+  })],
+  ['Rotated sponsor rejected one millisecond before its window', 'sponsor-mismatch', rotated({
+    close: '2026-11-24T15:59:57.999Z', anchors: position => ({ payer: position === 2 ? sponsor : retired }),
+  })],
+  ['Transaction after the last window', 'sponsor-expired', rotated({ close: history[1].expiresAt })],
+  ['Transaction before the first window', 'sponsor-not-yet-valid', rotated({
+    close: '2026-11-22T23:59:59Z', anchors: () => ({ payer: retired }),
+  })],
+  ['Transaction between two windows', 'sponsor-expired', rotated({ anchors: () => ({ payer: retired }), repository: [
+    { ...history[0], expiresAt: '2026-11-24T00:00:00.000Z' }, { ...history[1], validFrom: '2026-11-25T00:00:00.000Z' },
+  ] })],
+  ['Package borrows the historical fee ceiling in the current window', 'mainnet-policy-limit', narrowed({
+    maxFeeStroops: 10000, validFrom: ROTATION, expiresAt: history[1].expiresAt,
+  })],
+  ['Package policy spans the sponsor rotation', 'mainnet-policy-limit', narrowed({
+    maxFeeStroops: 200, validFrom: history[0].validFrom, expiresAt: history[1].expiresAt,
+  })],
+  ['Package names the retired sponsor for the current window', 'mainnet-policy-limit', narrowed({
+    sponsor: retired.publicKey(), maxFeeStroops: 200, validFrom: ROTATION, expiresAt: history[1].expiresAt,
+  }, { anchors: () => ({ payer: retired }) })],
+  ['Package names a sponsor outside every window', 'unauthorized-sponsor', narrowed({ sponsor: other.publicKey() }, {
+    anchors: () => ({ payer: other }),
+  })],
+  ['Repository windows overlap', 'invalid-policy', rotated({
+    repository: [{ ...history[0], expiresAt: '2026-11-25T00:00:00.000Z' }, history[1]],
+  })],
+  ['Repository window for another network', 'invalid-policy', rotated({ repository: [{ ...history[1], network: TESTNET }] })],
+  ['Repository window is malformed', 'invalid-policy', rotated({ repository: [history[0], { ...history[1], maxFeeStroops: 0 }] })],
+  ['Repository policy is not a list', 'invalid-policy', rotated({ repository: history[1] })],
+  ['Repository policy is empty', 'invalid-policy', rotated({ repository: [] })],
+];
+const repositoryLine = ({ maxFeeStroops, validFrom, expiresAt }) =>
+  `Sponsor policy: repository policy (verifier/policy.json) | ${maxFeeStroops} stroops per transaction | ${validFrom} to ${expiresAt} UTC`;
+
 const horizonFields = [
   ['hash', OTHER_DIGEST], ['ledger', 299], ['envelope_xdr', 'AAAA'],
   ['source_account', other.publicKey()], ['fee_account', other.publicKey()],
@@ -385,8 +446,9 @@ async function prepare(work, number, options) {
   const { network, signedNetwork, edit, files, receipt, anchor: editAnchor, kinds, batch, request, reply, respond } = options;
   let path = join(work, String(number));
   if (options.parent) path = join(path, options.parent, 'package');
-  const bundle = makePackage({ network, signedNetwork, editReceipt: receipt, kinds,
-    editAnchor: position => position === (options.step ?? 0) ? editAnchor?.() : undefined });
+  const bundle = makePackage({ network, signedNetwork, editReceipt: receipt, kinds, close: options.close,
+    editAnchor: position => options.anchors?.(position)
+      ?? (position === (options.step ?? 0) ? editAnchor?.() : undefined) });
   edit?.(bundle);
   const bundles = [bundle];
   let target;
@@ -463,7 +525,8 @@ async function prepare(work, number, options) {
     return options.step === undefined || tx === bundle.transactions[options.step] ? reply?.(tx) : {};
   }, (tx, requestOptions, response) => tx === bundle.transactions[options.step]
     ? respond?.(tx, requestOptions, response) ?? response : response),
-  policy: network === MAINNET && !options.production ? mainnetPolicy : pinned, swapped: options.swapped, mockLink };
+  policy: options.repository ?? (network === MAINNET && !options.production ? mainnetPolicy : pinned),
+  swapped: options.swapped, mockLink };
 }
 
 async function outcome(runVerifier, fixture) {
@@ -526,7 +589,23 @@ test('contribution evidence', async t => {
     }],
     ['Explicit actor as operation source', VALID, { anchor: () => ({ operationSource: requester.publicKey() }) }],
     ['Offline testnet chain', OFFLINE, { offline: true, request: async () => assert.fail('offline Horizon call') }],
-    ...[...spec, ...additional, ...perStep, ...[
+    ['Historical window verifies the retired sponsor', VALID, rotated({
+      close: BEFORE_ROTATION, anchors: () => ({ payer: retired, fee: '1000' }),
+    })],
+    ['Current window verifies the rotated sponsor', VALID, rotated({ close: '2026-12-10T00:00:00Z' })],
+    ['Retired sponsor valid one millisecond before its window ends', VALID, rotated({
+      close: '2026-11-24T15:59:57.999Z', anchors: () => ({ payer: retired }),
+    })],
+    ['Rotated sponsor valid at the start of its window', VALID, rotated({
+      close: '2026-11-24T15:59:58Z', anchors: position => ({ payer: position === 2 ? sponsor : retired }),
+    })],
+    ['Chain across the sponsor rotation', VALID, rotated({
+      close: '2026-11-24T15:59:59Z', anchors: position => ({ payer: position === 0 ? retired : sponsor }),
+    })],
+    ['Package narrows the historical window', VALID, narrowed({
+      sponsor: retired.publicKey(), maxFeeStroops: 5000, validFrom: '2026-11-24T00:00:00.000Z', expiresAt: ROTATION,
+    }, { close: BEFORE_ROTATION, anchors: () => ({ payer: retired, fee: '1000' }) })],
+    ...[...spec, ...additional, ...historyRejections, ...perStep, ...[
       'README.md', 'index.json', 'transactions.json', 'policy.json', 'individual receipt',
     ].map(file => [file + ' symlink', 'unsafe-file', {
       fileLink: ({ index }) => file === 'individual receipt' ? join('receipts', index.root + '.json') : file,
@@ -537,7 +616,9 @@ test('contribution evidence', async t => {
   for (const [position, [label, expected, options]] of cases.entries()) {
     await t.test(label, async () => {
       const fixture = await prepare(work, position, options);
-      const actual = await outcome(options.network === MAINNET && !options.production ? localMainnet : run, fixture);
+      const runVerifier = options.repository !== undefined ? await loadRun(source, options.repository)
+        : options.network === MAINNET && !options.production ? localMainnet : run;
+      const actual = await outcome(runVerifier, fixture);
       assert.equal(actual.lines[0], expected);
       const code = expected === 'UNAVAILABLE' ? 2 : expected.startsWith('REJECTED') ? 1 : 0;
       assert.equal(actual.code, code);
@@ -552,7 +633,14 @@ test('contribution evidence', async t => {
           }
         }
         if (label === 'Valid mainnet chain') assert.match(actual.lines.join('\n'), /repository policy.*package publisher/);
-        if (label === 'Mainnet without package policy') assert.match(actual.lines.join('\n'), /repository policy/);
+        const policyLines = actual.lines.filter(line => line.startsWith('Sponsor policy:'));
+        if (label === 'Mainnet without package policy') assert.deepEqual(policyLines, [repositoryLine(mainnetPolicy[0])]);
+        if (label === 'Historical window verifies the retired sponsor') assert.deepEqual(policyLines, [repositoryLine(history[0])]);
+        if (label === 'Chain across the sponsor rotation') assert.deepEqual(policyLines, history.map(repositoryLine));
+        if (label === 'Package narrows the historical window') {
+          assert.deepEqual(policyLines, ['Sponsor policy: repository policy (verifier/policy.json), narrowed by the package publisher'
+            + ' | 5000 stroops per transaction | 2026-11-24T00:00:00.000Z to ' + ROTATION + ' UTC']);
+        }
         if (label === 'Valid testnet chain') assert.match(actual.lines.join('\n'), /package publisher/);
       }
       fixtures.push({ ...fixture, label, expected, code });

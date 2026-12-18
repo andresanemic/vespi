@@ -24,6 +24,12 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | Receipt dates out of order | VERIFIED |
 | Explicit actor as operation source | VERIFIED |
 | Offline testnet chain | CHECKED OFFLINE |
+| Historical window verifies the retired sponsor | VERIFIED |
+| Current window verifies the rotated sponsor | VERIFIED |
+| Retired sponsor valid one millisecond before its window ends | VERIFIED |
+| Rotated sponsor valid at the start of its window | VERIFIED |
+| Chain across the sponsor rotation | VERIFIED |
+| Package narrows the historical window | VERIFIED |
 | Changed receipt | REJECTED receipt-digest-mismatch |
 | Changed memo | REJECTED memo-mismatch |
 | Reordered steps | REJECTED first-not-request |
@@ -149,6 +155,23 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | Transaction actor mismatch | REJECTED receipt-index-mismatch |
 | Transaction manifest sponsor mismatch | REJECTED sponsor-mismatch |
 | Decreasing close time | REJECTED anchor-order-mismatch |
+| Historical window rejects the rotated sponsor | REJECTED sponsor-mismatch |
+| Current window rejects the retired sponsor | REJECTED sponsor-mismatch |
+| Current window rejects the historical fee ceiling | REJECTED fee-over-limit |
+| Retired sponsor rejected at the exact end of its window | REJECTED sponsor-mismatch |
+| Rotated sponsor rejected one millisecond before its window | REJECTED sponsor-mismatch |
+| Transaction after the last window | REJECTED sponsor-expired |
+| Transaction before the first window | REJECTED sponsor-not-yet-valid |
+| Transaction between two windows | REJECTED sponsor-expired |
+| Package borrows the historical fee ceiling in the current window | REJECTED mainnet-policy-limit |
+| Package policy spans the sponsor rotation | REJECTED mainnet-policy-limit |
+| Package names the retired sponsor for the current window | REJECTED mainnet-policy-limit |
+| Package names a sponsor outside every window | REJECTED unauthorized-sponsor |
+| Repository windows overlap | REJECTED invalid-policy |
+| Repository window for another network | REJECTED invalid-policy |
+| Repository window is malformed | REJECTED invalid-policy |
+| Repository policy is not a list | REJECTED invalid-policy |
+| Repository policy is empty | REJECTED invalid-policy |
 | Actor signature at step 0 | REJECTED actor-signature-invalid |
 | Sponsor signature at step 0 | REJECTED sponsor-signature-invalid |
 | Memo value at step 0 | REJECTED memo-mismatch |
@@ -218,7 +241,7 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | policy.json symlink | REJECTED unsafe-file |
 | individual receipt symlink | REJECTED unsafe-file |
 
-## Removed guards (57/57 killed)
+## Removed guards (58/58 killed)
 
 | Guard | Test that detects removal |
 | --- | --- |
@@ -228,6 +251,7 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | file-changed | File swapped after inspection |
 | file-too-large | Oversize file |
 | duplicate-json-key | Escaped duplicate JSON key |
+| invalid-policy | Repository windows overlap |
 | missing-policy | Missing policy |
 | invalid-policy | Invalid sponsor window |
 | policy-network-mismatch | Policy for another network |
@@ -280,7 +304,7 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | usage | Malformed expected root |
 | invalid-batch | Empty batch |
 
-## Condition and coverage mutants (97/102 killed)
+## Condition and coverage mutants (106/111 killed)
 
 | Mutation | Test or survivor explanation |
 | --- | --- |
@@ -308,6 +332,15 @@ CLI tests exercise the process exit code and output through a directory link. Th
 | pinned fee ceiling | Mainnet policy widened |
 | pinned validity start | Mainnet policy backdated |
 | pinned validity end | Mainnet policy expiry extended |
+| package narrows a window of its own sponsor | Package names the retired sponsor for the current window |
+| repository policy has a window | Repository policy is empty |
+| repository windows are well formed | Repository window is malformed |
+| repository windows are mainnet | Repository window for another network |
+| repository windows in order | Repository windows overlap |
+| only the latest window | Historical window verifies the retired sponsor |
+| only the first window | Current window verifies the rotated sponsor |
+| window start is inclusive | Rotated sponsor valid at the start of its window |
+| earlier window for a transaction before every window | Transaction before the first window |
 | index fields | Index has an unexpected field |
 | index version | Index version mismatch |
 | index root type | Index root is not a string |

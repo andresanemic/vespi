@@ -117,23 +117,44 @@ function parseJson(text) {
   return value;
 }
 
+function validPolicy(policy) {
+  return hasFields(policy, POLICY_FIELDS) && StrKey.isValidEd25519PublicKey(policy.sponsor)
+    && Number.isSafeInteger(policy.maxFeeStroops) && policy.maxFeeStroops > 0
+    && instant(policy.validFrom) < instant(policy.expiresAt);
+}
+
+// The repository policy lists mainnet windows, oldest first and without overlap.
+function repositoryWindows() {
+  check(Array.isArray(mainnetPolicy) && mainnetPolicy.length > 0 && mainnetPolicy.every((window, position) =>
+    validPolicy(window) && window.network === MAINNET
+    && (position === 0 || instant(mainnetPolicy[position - 1].expiresAt) <= instant(window.validFrom))), 'invalid-policy');
+  return mainnetPolicy;
+}
+
+// A transaction is checked against the window that contains its close time. Outside every window it is
+// checked against the last window that started before it, or the first one, so the time checks reject it.
+function windowAt(windows, closed) {
+  return windows.findLast(window => instant(window.validFrom) <= closed) ?? windows[0];
+}
+
 async function readPolicy(path, network, present) {
   if (!present) {
     check(network === MAINNET, 'missing-policy');
-    return mainnetPolicy;
+    return { policy: null, windows: repositoryWindows() };
   }
   const policy = parseJson(await readText(join(path, 'policy.json'), FILE_LIMIT));
-  check(hasFields(policy, POLICY_FIELDS) && StrKey.isValidEd25519PublicKey(policy.sponsor)
-    && Number.isSafeInteger(policy.maxFeeStroops) && policy.maxFeeStroops > 0
-    && instant(policy.validFrom) < instant(policy.expiresAt), 'invalid-policy');
+  check(validPolicy(policy), 'invalid-policy');
   check(policy.network === network, 'policy-network-mismatch');
   if (network === MAINNET) {
-    check(policy.sponsor === mainnetPolicy.sponsor, 'unauthorized-sponsor');
-    check(policy.maxFeeStroops <= mainnetPolicy.maxFeeStroops
-      && instant(policy.validFrom) >= instant(mainnetPolicy.validFrom)
-      && instant(policy.expiresAt) <= instant(mainnetPolicy.expiresAt), 'mainnet-policy-limit');
+    // A package can only narrow one repository window, never widen it or join two.
+    const windows = repositoryWindows();
+    check(windows.some(window => window.sponsor === policy.sponsor), 'unauthorized-sponsor');
+    check(windows.some(window => window.sponsor === policy.sponsor
+      && policy.maxFeeStroops <= window.maxFeeStroops
+      && instant(policy.validFrom) >= instant(window.validFrom)
+      && instant(policy.expiresAt) <= instant(window.expiresAt)), 'mainnet-policy-limit');
   }
-  return policy;
+  return { policy, windows: null };
 }
 
 async function readPackage(path, givenPath, seen, expectedNetwork, expectedRoot) {
@@ -182,8 +203,13 @@ async function readPackage(path, givenPath, seen, expectedNetwork, expectedRoot)
   const expected = new Set(index.receipts.map(step => step.digest + '.json'));
   check(receipts.every(name => expected.has(name)), 'unexpected-receipt-file');
   check(receipts.length === expected.size, 'missing-receipt-file');
-  const policy = await readPolicy(path, index.network, files.includes('policy.json'));
-  return { index, transactions, network, receiptsPath, policy };
+  const { policy, windows } = await readPolicy(path, index.network, files.includes('policy.json'));
+  return { index, transactions, network, receiptsPath, policy, windows };
+}
+
+// The package policy when the package has one; otherwise each transaction's repository window.
+function policiesFor({ transactions, policy, windows }) {
+  return transactions.map(tx => policy ?? windowAt(windows, instant(tx.closedAt)));
 }
 
 function signedBy(transaction, account) {
@@ -234,7 +260,9 @@ function verifyEnvelope(receipt, tx, network, policy) {
   check(closed < instant(policy.expiresAt), 'sponsor-expired');
 }
 
-async function verifyPackage({ index, transactions, network, receiptsPath, policy }) {
+async function verifyPackage(bundle) {
+  const { index, transactions, network, receiptsPath } = bundle;
+  const policies = policiesFor(bundle);
   const receipts = [];
   for (const [position, step] of index.receipts.entries()) {
     const text = await readText(join(receiptsPath, step.digest + '.json'), FILE_LIMIT);
@@ -263,6 +291,7 @@ async function verifyPackage({ index, transactions, network, receiptsPath, polic
   }
   check(receipts.at(-1)?.kind === 'ACCEPT', 'incomplete-chain');
   for (const [position, tx] of transactions.entries()) {
+    const policy = policies[position];
     verifyEnvelope(receipts[position], tx, network, policy);
     const previous = transactions[position - 1];
     check(!previous || (tx.ledger >= previous.ledger && instant(tx.closedAt) >= instant(previous.closedAt)),
@@ -292,8 +321,9 @@ async function verifyHorizon({ transactions, network }, request) {
   }
 }
 
-function describePackage({ index, transactions, policy }) {
-  const authority = policy === mainnetPolicy ? 'repository policy (verifier/policy.json)'
+function describePackage(bundle) {
+  const { index, transactions, policy } = bundle;
+  const authority = !policy ? 'repository policy (verifier/policy.json)'
     : index.network === MAINNET ? 'repository policy (verifier/policy.json), narrowed by the package publisher'
       : 'package publisher (policy.json)';
   return [
@@ -302,7 +332,9 @@ function describePackage({ index, transactions, policy }) {
     Object.hasOwn(index.receipts[1], 'assignment')
       ? `Delivery permission: checked (SEP-53, ${index.receipts[0].account})`
       : 'Delivery permission: none in package',
-    `Sponsor policy: ${authority} | ${policy.maxFeeStroops} stroops per transaction | ${policy.validFrom} to ${policy.expiresAt} UTC`,
+    // One line per policy applied, in the order of the transactions that used it.
+    ...[...new Set(policiesFor(bundle))].map(rule =>
+      `Sponsor policy: ${authority} | ${rule.maxFeeStroops} stroops per transaction | ${rule.validFrom} to ${rule.expiresAt} UTC`),
     ...index.receipts.map(({ kind, role, account }, position) => {
       const { txHash, sponsor } = transactions[position];
       return `${kind} (${role}) ${account} | transaction ${txHash} | sponsor ${sponsor}`;

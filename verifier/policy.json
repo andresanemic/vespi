@@ -1,7 +1,9 @@
-{
-  "network": "stellar:pubnet",
-  "sponsor": "GDS6AO6UEHXO6SFG7R4HQS5KN7RMFUPMAQLHJA7CD7ZFNELWACINCO36",
-  "maxFeeStroops": 10000,
-  "validFrom": "2026-11-23T00:00:00.000Z",
-  "expiresAt": "2027-02-28T23:59:59.000Z"
-}
+[
+  {
+    "network": "stellar:pubnet",
+    "sponsor": "GDS6AO6UEHXO6SFG7R4HQS5KN7RMFUPMAQLHJA7CD7ZFNELWACINCO36",
+    "maxFeeStroops": 10000,
+    "validFrom": "2026-11-23T00:00:00.000Z",
+    "expiresAt": "2027-02-28T23:59:59.000Z"
+  }
+]
