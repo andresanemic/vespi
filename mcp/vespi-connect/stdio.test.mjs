@@ -526,7 +526,9 @@ test('every published case gets the verdict of the verifier, in the shape of the
         await mkdir(dirname(join(path, entry)), { recursive: true });
         await writeFile(join(path, entry), text);
       }
-      const result = await verifyPackage({ path, network: 'testnet', mode: 'offline' }, () => assert.fail('offline request'));
+      // Two of the cases are for pubnet. Each one is asked for on the network its index declares.
+      const network = files['index.json']?.includes('"stellar:pubnet"') ? 'mainnet' : 'testnet';
+      const result = await verifyPackage({ path, network, mode: 'offline' }, () => assert.fail('offline request'));
       assert.ok(admits.get('verify_package')(result), name + ' ' + JSON.stringify(result));
       assert.equal(result.reason === null ? result.verdict : result.verdict + ' ' + result.reason, expected, name);
       // The class is known once the chain rules hold, and not before.
