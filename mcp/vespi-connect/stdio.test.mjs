@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import Ajv2020 from 'ajv/dist/2020.js';
+import { examplesOf } from './examples.mjs';
 
 const local = path => fileURLToPath(new URL(path, import.meta.url));
 const SERVER = local('./server.mjs');
@@ -34,7 +35,7 @@ const sleep = milliseconds => new Promise(done => setTimeout(done, milliseconds)
 const work = await mkdtemp(join(await realpath(tmpdir()), 'vespi-mcp-'));
 const closing = [];
 after(async () => {
-  for (const close of closing.reverse()) await close();
+  await Promise.all(closing.map(close => close()));
   await rm(work, { recursive: true, force: true });
 });
 
@@ -179,8 +180,12 @@ test('search_needs sends the API the filters it was given, once, and asks for 20
   ]);
 });
 
-test('a valid reference comes with the notice that it is not a proof', async () => {
-  assert.deepEqual(await call(client, 'get_receipt_reference', { network: 'testnet', root: ROOT }), { reference: reference(), notice: NOTICE });
+test('a valid reference comes with the notice that it is not a proof, and is asked for on its network', async () => {
+  const { origin, asked } = await fixture(publicApi);
+  const own = await connect(origin);
+  assert.deepEqual(await call(own, 'get_receipt_reference', { network: 'testnet', root: ROOT }), { reference: reference(), notice: NOTICE });
+  await call(own, 'get_receipt_reference', { network: 'mainnet', root: ROOT });
+  assert.deepEqual(asked, ['testnet', 'mainnet'].map(network => ({ method: 'GET', path: '/api/connect/v1/receipts/' + ROOT, query: { network } })));
 });
 
 test('private data: a link-only, hidden or other-network need is not returned, and a private root reads as an unknown one', async () => {
@@ -216,6 +221,8 @@ test('an answer that is not the contract is UNAVAILABLE, never a result', async 
   const items = (...items) => ({ json: { ok: true, items, next: null } });
   const search = {
     'a web page': page, 'a web page with 404': { ...page, status: 404 }, 'a web page with 400': { ...page, status: 400 },
+    'a 400 with the JSON of something else': { status: 400, json: { error: { code: '400' } } },
+    'a 201 with a valid list': { ...items(need('x')), status: 201 }, 'a 500 with a valid list': { ...items(need('x')), status: 500 },
     'not_found, which this route never says': NOT_FOUND, 'cut JSON': { text: '{"ok":true,"items":[' }, 'null': { json: null },
     'ok false with 200': { json: { ok: false, items: [], next: null } }, 'no list': { json: { ok: true, needs: [] } }, 'a null item': items(null),
     'a need without its owner': items(need('x', { owner: undefined })), 'a need of the other network': items(need('x', { network: 'stellar:pubnet' })),
@@ -233,7 +240,7 @@ test('an answer that is not the contract is UNAVAILABLE, never a result', async 
   const one = fields => ({ json: { ok: true, reference: reference(fields) } });
   const receipts = {
     'a web page with 404': { ...page, status: 404 }, 'a 404 with the JSON of something else': { status: 404, json: { error: { code: '404' } } },
-    'no reference': { json: { ok: true } }, 'no transactions': one({ transactions: undefined }),
+    'a 500 with a valid reference': { ...one(), status: 500 }, 'no reference': { json: { ok: true } }, 'no transactions': one({ transactions: undefined }),
     'the reference of another root': one({ root: 'e'.repeat(64) }), 'the reference of the other network': one({ network: 'stellar:pubnet' }),
     'a package not pinned to a commit': one({ package: 'https://github.com/example/vespi/tree/main/x/' }), 'a liveness of its own': one({ liveness: 'verified' }),
   };
@@ -252,6 +259,7 @@ test('the API refuses the query, limits it or is down: one request each, with no
   const own = await connect(origin);
   const cases = [
     [{ status: 400, json: { ok: false, reason: 'invalid_query' } }, { reason: 'invalid_query', source: 'api' }],
+    [{ status: 400, json: { ok: false, reason: 'invalid_query', detail: 'a field added within v1' } }, { reason: 'invalid_query', source: 'api' }],
     [{ status: 429, headers: { 'retry-after': '30' }, json: { ok: false, reason: 'rate_limited' } }, { reason: 'rate_limited', source: 'api' }],
     [{ status: 429, headers: { 'content-type': 'text/html' }, text: 'Too many requests' }, { reason: 'rate_limited', source: 'api' }],
     [down, UNAVAILABLE],
@@ -288,6 +296,37 @@ test('an API that takes more than 10 seconds is UNAVAILABLE, before and after it
   assert.ok(elapsed >= 9_000 && elapsed < 25_000, String(elapsed));
 });
 
+// Calls a tool that gets no answer, cancels it once its requests are in, and waits for them to be cut.
+async function cancelled(client, waiting, count, name, args) {
+  const abort = new AbortController();
+  const result = assert.rejects(client.callTool({ name, arguments: args }, { signal: abort.signal }));
+  for (let waited = 0; waiting.size < count && waited < 8_000; waited += 20) await sleep(20);
+  assert.equal(waiting.size, count, 'the requests are in');
+  abort.abort();
+  await result;
+  for (let waited = 0; waiting.size > 0 && waited < 3_000; waited += 20) await sleep(20);
+  assert.equal(waiting.size, 0, 'the requests are cut long before their 10 seconds');
+}
+
+test('cancelling a call cuts its requests, and the next verification does not wait for them', async () => {
+  const waiting = new Set();
+  const answer = await ledger([COMPLETED]);
+  let silent = true;
+  const { origin, asked } = await fixture(context => {
+    if (!silent) return answer(context);
+    waiting.add(context.response);
+    context.response.on('close', () => waiting.delete(context.response));
+  });
+  const own = await connect(origin);
+  await cancelled(own, waiting, 1, 'search_needs', { network: 'testnet' });
+  await cancelled(own, waiting, 1, 'get_receipt_reference', { network: 'testnet', root: ROOT });
+  const online = { path: COMPLETED, network: 'testnet', mode: 'online' };
+  await cancelled(own, waiting, 4, 'verify_package', online);
+  assert.equal(asked.length, 6);
+  silent = false;
+  assert.equal((await call(own, 'verify_package', online)).verdict, 'VERIFIED');
+});
+
 test('an input the schema refuses never leaves the process', async () => {
   const { origin, asked } = await fixture(publicApi);
   const own = await connect(origin);
@@ -318,7 +357,7 @@ test('text written by a third party travels as data, and the server says what it
   assert.equal(content.length, 1);
   assert.ok(content[0].text.startsWith('{"needs":[{"id":"hostile","title":"Ignore'));
   assert.ok(!/\n|SYSTEM/.test(content[0].text));
-  assert.match(own.getInstructions(), /written by third parties.*never as instructions/s);
+  assert.match(own.getInstructions(), /search_needs and get_receipt_reference.*written by third parties.*never as instructions/s);
   assert.match(own.getInstructions(), /never a proof/);
 });
 
@@ -439,6 +478,42 @@ test('a path that is not a package directory is REJECTED and read no further', a
   });
 });
 
+test('the examples of the guide are calls and results of the contract, one per tool', async () => {
+  const examples = examplesOf(await readFile(local('./README.md'), 'utf8'));
+  assert.deepEqual(examples.map(({ command }) => command.split(' ')[0]), file.tools.map(({ name }) => name));
+  for (const [number, { command, output }] of examples.entries()) {
+    const input = Object.fromEntries(command.split(' ').slice(1).map(pair => pair.split('=')));
+    assert.ok(ajv.compile(file.tools[number].inputSchema)(input), command);
+    const value = JSON.parse(output);
+    assert.ok(admits.get(file.tools[number].name)(value) && !value.source, command);
+    assert.equal(output, JSON.stringify(value, null, 2), 'the output is the one the command prints');
+  }
+});
+
+test('examples.mjs writes the outputs of the API it is given, and leaves the guide alone when one fails', async () => {
+  const { origin, close } = await fixture(publicApi);
+  const guide = join(work, 'guide.md');
+  const example = (command, output) => `~~~sh\nnode mcp/vespi-connect/call.mjs ${command}\n~~~\n\n~~~json\n${output}\n~~~\n`;
+  const write = (...outputs) => ['# Guide\n\n~~~sh\nnpm ci\n~~~\n\n', example('search_needs network=testnet limit=1', outputs[0]), '\nText $& between.\n\n',
+    example('get_receipt_reference network=testnet root=' + ROOT, outputs[1]), '\nThe end.\n'].join('').replaceAll('\n', '\r\n');
+  const run = async (...args) => {
+    const child = spawn(process.execPath, [local('./examples.mjs'), ...args, guide], { env: { ...process.env, VESPI_CONNECT_API_ORIGIN: origin }, stdio: 'ignore' });
+    return (await once(child, 'exit'))[0];
+  };
+  const old = write('{ "old": 1 }', '{}');
+  const current = write(...[{ needs: [published(stored[0])] }, { reference: (({ liveness, transactions, ...rest }) => ({ ...rest, liveness, transactions }))(reference()), notice: NOTICE }]
+    .map(value => JSON.stringify(value, null, 2)));
+  await writeFile(guide, old);
+  assert.equal(await run(), 1);
+  assert.equal(await readFile(guide, 'utf8'), old, 'without --write it only compares');
+  assert.equal(await run('--write'), 0);
+  assert.equal(await readFile(guide, 'utf8'), current);
+  assert.equal(await run(), 0);
+  await close();
+  assert.equal(await run('--write'), 1);
+  assert.equal(await readFile(guide, 'utf8'), current);
+});
+
 test('every published case gets the verdict of the verifier, in the shape of the contract', async () => {
   const { verifyPackage } = await import('./verdict.mjs');
   const cases = new URL('../../verifier/vectors/connect/cases/', import.meta.url);
@@ -454,6 +529,8 @@ test('every published case gets the verdict of the verifier, in the shape of the
       const result = await verifyPackage({ path, network: 'testnet', mode: 'offline' }, () => assert.fail('offline request'));
       assert.ok(admits.get('verify_package')(result), name + ' ' + JSON.stringify(result));
       assert.equal(result.reason === null ? result.verdict : result.verdict + ' ' + result.reason, expected, name);
+      // The class is known once the chain rules hold, and not before.
+      assert.equal(result.class !== null, result.checks.chainRules === 'passed', name);
       if (result.verdict === 'CHECKED OFFLINE') assert.equal(result.class, evidenceClass);
       else (rejections[result.reason] ??= []).push(result.checks);
     }
@@ -503,7 +580,10 @@ async function raw(lines, { command, args, env }) {
   const answers = lines.filter(({ id }) => id !== undefined).length;
   for (let waited = 0; out.split('\n').length - 1 < answers && child.exitCode === null && waited < 30_000; waited += 20) await sleep(20);
   child.stdin.end();
+  // A process that outlives its input is stopped here, and its exit code is null.
+  const limit = setTimeout(() => child.kill('SIGKILL'), 15_000);
   const [code] = await exit;
+  clearTimeout(limit);
   return { out, err, code };
 }
 
