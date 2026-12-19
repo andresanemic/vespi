@@ -30,7 +30,7 @@ export const exampleTerms = () => ({
   review: 'The requester reads it against the original.',
 });
 
-// `change` edits the inner transaction before it is signed. A `maxTime` of null removes the time bounds. The network
+// `change` returns the fields of the inner transaction to replace before it is signed. A `maxTime` of null removes the time bounds. The network
 // only picks the passphrase that is signed: nothing is sent.
 export function anchor(actor, digest, position, { maxTime, bumpTo = '0', source = actor, payer = sponsor,
   actorSigner = source, change, networkPassphrase = Networks.TESTNET } = {}) {
@@ -39,15 +39,15 @@ export function anchor(actor, digest, position, { maxTime, bumpTo = '0', source 
     timebounds: { minTime: 0, maxTime: maxTime ?? 0 },
   }).addOperation(Operation.bumpSequence({ bumpTo })).build();
   if (maxTime === null || change) {
-    const envelope = inner.toEnvelope();
-    if (maxTime === null) envelope.v1().tx().cond(xdr.Preconditions.precondNone());
-    change?.(envelope.v1().tx());
-    inner = new Transaction(envelope, networkPassphrase);
+    const { tx } = xdr.expectUnionVariant(inner.toEnvelope(), 'envelopeTypeTx').v1;
+    const changed = new xdr.Transaction({ ...tx, ...maxTime === null && { cond: xdr.Preconditions.precondNone() }, ...change?.(tx) });
+    inner = new Transaction(xdr.TransactionEnvelope.envelopeTypeTx(
+      new xdr.TransactionV1Envelope({ tx: changed, signatures: [] })), networkPassphrase);
   }
   inner.sign(actorSigner);
   const outer = TransactionBuilder.buildFeeBumpTransaction(payer, '100', inner, networkPassphrase);
   outer.sign(payer);
-  return { envelopeXdr: outer.toXDR(), txHash: outer.hash().toString('hex'), sponsor: payer.publicKey() };
+  return { envelopeXdr: outer.toXdr(), txHash: Buffer.from(outer.hash()).toString('hex'), sponsor: payer.publicKey() };
 }
 
 // `receipt(kind, position)` edits the fields before signing. `step(position)` edits the anchor: `gap` in seconds

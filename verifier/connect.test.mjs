@@ -156,6 +156,7 @@ test('an anchored REQUEST without an AGREE shows only what the contract lists', 
   assert.notEqual(facts.sponsor, secrets.counterparty);
   assert.deepEqual(facts.operation, { type: 'bumpSequence', bumpTo: '0' });
   assert.deepEqual([facts.transactionHash, facts.innerTransactionHash], [ledger.hash, ledger.inner_transaction.hash]);
+  assert.deepEqual(facts.signatures, [...ledger.inner_transaction.signatures, ...ledger.signatures]);
 });
 
 test('the verifier says nothing about the named account of a REQUEST without an AGREE', async () => {
@@ -170,27 +171,28 @@ const leakyHeld = { receipt: leaky.bytes.get(leaky.index.root), terms: [...leaky
 const named = accounts.contributor;
 const bounds = { maxTime: Math.floor(Date.parse(leaky.transactions[0].closedAt) / 1000) + 120 };
 const onInner = change => ({ ...bounds, change });
-const operation = (body, source) => new xdr.Operation({ sourceAccount: source ?? null, body: body.body() });
+const operation = (body, source) => new xdr.Operation({ sourceAccount: source ?? null, body: body.body });
 const payment = Operation.payment({ destination: named.publicKey(), asset: Asset.native(), amount: '1' });
 const leaks = {
-  'the named account paid instead': onInner(tx => tx.operations([operation(payment)])),
-  'a payment to the named account after the operation': onInner(tx => tx.operations([...tx.operations(), operation(payment)])),
-  'the named account as operation source': onInner(tx => tx.operations([
+  'the named account paid instead': onInner(() => ({ operations: [operation(payment)] })),
+  'a payment to the named account after the operation': onInner(tx => ({ operations: [...tx.operations, operation(payment)] })),
+  'the named account as operation source': onInner(() => ({ operations: [
     operation(Operation.bumpSequence({ bumpTo: '0' }), xdr.MuxedAccount.keyTypeEd25519(named.rawPublicKey())),
-  ])),
-  'the named account as extra signer': onInner(tx => tx.cond(xdr.Preconditions.precondV2(new xdr.PreconditionsV2({
-    timeBounds: tx.cond().timeBounds(), ledgerBounds: null, minSeqNum: null, minSeqAge: xdr.Uint64.fromString('0'), minSeqLedgerGap: 0,
+  ] })),
+  'the named account as extra signer': onInner(tx => ({ cond: xdr.Preconditions.precondV2(new xdr.PreconditionsV2({
+    timeBounds: tx.cond.timeBounds, ledgerBounds: null, minSeqNum: null, minSeqAge: xdr.Uint64.fromString('0'), minSeqLedgerGap: 0,
     extraSigners: [xdr.SignerKey.signerKeyTypeEd25519(named.rawPublicKey())],
-  })))),
-  'the terms digest as memo': onInner(tx => tx.memo(Memo.hash(leaky.index.terms).toXDRObject())),
-  'the need as memo text': onInner(tx => tx.memo(Memo.text('translate-the-guide').toXDRObject())),
+  })) })),
+  'the terms digest as memo': onInner(() => ({ memo: Memo.hash(leaky.index.terms).toXdrObject() })),
+  'the need as memo text': onInner(() => ({ memo: Memo.text('translate-the-guide').toXdrObject() })),
   // Neither the terms nor the receipt hold this text, so only the closed list of facts can refuse it.
-  'a name as memo text': onInner(tx => tx.memo(Memo.text('for Ada').toXDRObject())),
+  'a name as memo text': onInner(() => ({ memo: Memo.text('for Ada').toXdrObject() })),
   // The envelope is clean here: the digest is in another field of the Horizon record.
   'the terms digest in base64 beside the envelope': { ...bounds, record: { note: Buffer.from(leaky.index.terms, 'hex').toString('base64') } },
-  'the deliverable as account data': onInner(tx => tx.operations([operation(Operation.manageData({
+  'the key of the named account in base64 beside the envelope': { ...bounds, record: { note: Buffer.from(named.rawPublicKey()).toString('base64') } },
+  'the deliverable as account data': onInner(() => ({ operations: [operation(Operation.manageData({
     name: 'deliverable', value: exampleTerms().deliverable,
-  }))])),
+  }))] })),
   'a signature of the named account': { ...bounds, cosigner: named },
   'a muxed sponsor account': { ...bounds, muxedId: '7' },
 };
@@ -198,22 +200,26 @@ const leaks = {
 // Every leaky transaction is signed as a real one would be, so only what it discloses can give it away.
 function leakyRecord({ cosigner, muxedId, record, ...edits }) {
   const signed = anchor(accounts.requester, leaky.index.root, 0, edits);
-  const envelope = xdr.TransactionEnvelope.fromXDR(signed.envelopeXdr, 'base64');
-  const body = envelope.feeBump().tx();
+  const envelope = xdr.TransactionEnvelope.fromXdr(signed.envelopeXdr, 'base64');
+  const body = xdr.expectUnionVariant(envelope, 'envelopeTypeTxFeeBump').feeBump.tx;
+  let { innerTx, feeSource } = body;
   if (cosigner) {
     const { innerTransaction } = new FeeBumpTransaction(signed.envelopeXdr, Networks.TESTNET);
-    const inner = body.innerTx().v1();
-    inner.signatures([...inner.signatures(), cosigner.signDecorated(innerTransaction.hash())]);
+    const { tx, signatures } = innerTx.v1;
+    innerTx = xdr.FeeBumpTransactionInnerTx.envelopeTypeTx(new xdr.TransactionV1Envelope({
+      tx, signatures: [...signatures, cosigner.signDecorated(innerTransaction.hash())],
+    }));
   }
   if (muxedId) {
-    body.feeSource(xdr.MuxedAccount.keyTypeMuxedEd25519(new xdr.MuxedAccountMed25519({
+    feeSource = xdr.MuxedAccount.keyTypeMuxedEd25519(new xdr.MuxedAccountMed25519({
       id: xdr.Uint64.fromString(muxedId), ed25519: accounts.sponsor.rawPublicKey(),
-    })));
+    }));
   }
-  envelope.feeBump().signatures([]);
-  const outer = new FeeBumpTransaction(envelope, Networks.TESTNET);
+  const outer = new FeeBumpTransaction(xdr.TransactionEnvelope.envelopeTypeTxFeeBump(new xdr.FeeBumpTransactionEnvelope({
+    tx: new xdr.FeeBumpTransaction({ ...body, innerTx, feeSource }), signatures: [],
+  })), Networks.TESTNET);
   outer.sign(accounts.sponsor);
-  return { hash: outer.hash().toString('hex'), envelope_xdr: outer.toXDR(), ledger: 5000,
+  return { hash: Buffer.from(outer.hash()).toString('hex'), envelope_xdr: outer.toXdr(), ledger: 5000,
     created_at: leaky.transactions[0].closedAt, successful: true, fee_charged: '200', ...record };
 }
 

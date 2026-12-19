@@ -280,8 +280,8 @@ function signedBy(transaction, account) {
   const key = Keypair.fromPublicKey(account);
   const hash = transaction.hash();
   return transaction.signatures.some(signature =>
-    signature.hint().equals(key.signatureHint()) && signature.signature().length === 64
-    && key.verify(hash, signature.signature()));
+    Buffer.from(signature.hint.toBytes()).equals(key.signatureHint()) && signature.signature.toBytes().length === 64
+    && key.verify(hash, signature.signature));
 }
 
 // A wallet signs the delivery permission as a message. Packages signed with a passkey carry none.
@@ -295,6 +295,9 @@ function verifyAssignment(proof, requester, root, contributor, networkId) {
   check(valid, 'assignment-signature-invalid');
 }
 
+// The SDK returns Uint8Array, whose toString ignores the encoding.
+const hashHex = transaction => Buffer.from(transaction.hash()).toString('hex');
+
 function verifyEnvelope(receipt, tx, network, policy) {
   let outer;
   try {
@@ -303,12 +306,12 @@ function verifyEnvelope(receipt, tx, network, policy) {
     throw new Rejected('invalid-fee-bump');
   }
   const inner = outer.innerTransaction;
-  if (tx.network === MAINNET && outer.hash().toString('hex') !== tx.txHash) {
-    const testnetHash = new FeeBumpTransaction(tx.envelopeXdr, Networks.TESTNET).hash().toString('hex');
+  if (tx.network === MAINNET && hashHex(outer) !== tx.txHash) {
+    const testnetHash = hashHex(new FeeBumpTransaction(tx.envelopeXdr, Networks.TESTNET));
     check(testnetHash !== tx.txHash, 'rehearsal-on-mainnet');
   }
-  check(outer.hash().toString('hex') === tx.txHash, 'envelope-hash-mismatch');
-  check(inner.memo.type === 'hash' && inner.memo.value.toString('hex') === tx.digest, 'memo-mismatch');
+  check(hashHex(outer) === tx.txHash, 'envelope-hash-mismatch');
+  check(inner.memo.type === 'hash' && Buffer.from(inner.memo.value).toString('hex') === tx.digest, 'memo-mismatch');
   check(StrKey.isValidEd25519PublicKey(receipt.actor) && inner.source === receipt.actor, 'actor-source-mismatch');
   check(signedBy(inner, receipt.actor), 'actor-signature-invalid');
   check(outer.feeSource === policy.sponsor && tx.sponsor === outer.feeSource, 'sponsor-mismatch');

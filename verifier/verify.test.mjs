@@ -59,17 +59,18 @@ function anchor(actor, digest, network, position, edits = {}) {
   for (const op of edits.operations ?? [operation]) builder.addOperation(op);
   const inner = builder.build();
   inner.sign(edits.actorSigner ?? source);
-  edits.actorSignature?.(inner.signatures[0]);
+  if (edits.actorSignature) inner.signatures[0] = edits.actorSignature(inner.signatures[0]);
   const payer = edits.payer ?? sponsor;
   let outer = TransactionBuilder.buildFeeBumpTransaction(payer, edits.fee ?? '100', inner, passphrase(network));
   if (edits.feeBid !== undefined) {
-    const envelope = outer.toEnvelope();
-    envelope.value().tx().fee(xdr.Int64.fromString(edits.feeBid));
-    outer = new FeeBumpTransaction(envelope, passphrase(network));
+    const { tx, signatures } = xdr.expectUnionVariant(outer.toEnvelope(), 'envelopeTypeTxFeeBump').feeBump;
+    outer = new FeeBumpTransaction(xdr.TransactionEnvelope.envelopeTypeTxFeeBump(new xdr.FeeBumpTransactionEnvelope({
+      tx: new xdr.FeeBumpTransaction({ ...tx, fee: xdr.Int64.fromString(edits.feeBid) }), signatures,
+    })), passphrase(network));
   }
   outer.sign(edits.sponsorSigner ?? payer);
-  edits.sponsorSignature?.(outer.signatures[0]);
-  return { envelopeXdr: outer.toXDR(), txHash: outer.hash().toString('hex'), sponsor: payer.publicKey() };
+  if (edits.sponsorSignature) outer.signatures[0] = edits.sponsorSignature(outer.signatures[0]);
+  return { envelopeXdr: outer.toXdr(), txHash: Buffer.from(outer.hash()).toString('hex'), sponsor: payer.publicKey() };
 }
 
 function makePackage({ tag = 'Sample', network = TESTNET, signedNetwork = network, editReceipt, editAnchor,
@@ -298,16 +299,16 @@ const additional = [
     edit: ({ policy }) => { policy.expiresAt = '2026-11-24T16:00:02.000Z'; },
   }],
   ['Actor signature with correct hint, wrong bytes', 'actor-signature-invalid', {
-    anchor: () => ({ actorSignature: signature => signature.signature(Buffer.alloc(64)) }),
+    anchor: () => ({ actorSignature: ({ hint }) => new xdr.DecoratedSignature({ hint, signature: Buffer.alloc(64) }) }),
   }],
   ['Sponsor signature with correct hint, wrong bytes', 'sponsor-signature-invalid', {
-    anchor: () => ({ sponsorSignature: signature => signature.signature(Buffer.alloc(64)) }),
+    anchor: () => ({ sponsorSignature: ({ hint }) => new xdr.DecoratedSignature({ hint, signature: Buffer.alloc(64) }) }),
   }],
   ['Signature with incorrect hint', 'actor-signature-invalid', { anchor: () => ({
-    actorSignature: signature => { signature.hint()[0] ^= 1; },
+    actorSignature: ({ hint, signature }) => new xdr.DecoratedSignature({ hint: hint.toBytes().map((byte, position) => position ? byte : byte ^ 1), signature }),
   }) }],
   ['Signature shorter than 64 bytes', 'actor-signature-invalid', { anchor: () => ({
-    actorSignature: signature => signature.signature(Buffer.alloc(63)),
+    actorSignature: ({ hint }) => new xdr.DecoratedSignature({ hint, signature: Buffer.alloc(63) }),
   }) }],
   ['Policy sponsor is malformed', 'invalid-policy', { edit: ({ policy }) => { policy.sponsor = 'G'; } }],
   ['Policy maximum is zero', 'invalid-policy', { edit: ({ policy }) => { policy.maxFeeStroops = 0; } }],

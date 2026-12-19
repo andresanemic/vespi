@@ -17,22 +17,22 @@ export function readAnchor(record, networkPassphrase) {
   const rebuilt = new TransactionBuilder(source, {
     fee: inner.fee, networkPassphrase, memo: inner.memo, timebounds: inner.timeBounds,
   }).addOperation(Operation.bumpSequence({ bumpTo: operation.bumpTo })).build();
-  if (!rebuilt.hash().equals(inner.hash())) throw new Error('unexpected-content');
+  if (!Buffer.from(rebuilt.hash()).equals(inner.hash())) throw new Error('unexpected-content');
   // A signature names its key by a hint, so a signature of anyone else would point to them.
   for (const [transaction, account] of [[inner, inner.source], [outer, outer.feeSource]]) {
     const key = Keypair.fromPublicKey(account);
     const [signature, ...rest] = transaction.signatures;
-    if (rest.length > 0 || !signature || !signature.hint().equals(key.signatureHint())
-      || !key.verify(transaction.hash(), signature.signature())) throw new Error('unexpected-content');
+    if (rest.length > 0 || !signature || !Buffer.from(signature.hint.toBytes()).equals(key.signatureHint())
+      || !key.verify(transaction.hash(), signature.signature)) throw new Error('unexpected-content');
   }
   return {
-    transactionHash: outer.hash().toString('hex'), innerTransactionHash: inner.hash().toString('hex'),
+    transactionHash: Buffer.from(outer.hash()).toString('hex'), innerTransactionHash: Buffer.from(inner.hash()).toString('hex'),
     ledger: record.ledger, closedAt: record.created_at, successful: record.successful,
     account: inner.source, sequence: inner.sequence, sponsor: outer.feeSource,
-    maxFee: outer.fee, feeCharged: record.fee_charged, memo: inner.memo.value.toString('hex'),
+    maxFee: outer.fee, feeCharged: record.fee_charged, memo: Buffer.from(inner.memo.value).toString('hex'),
     operation: { type: operation.type, bumpTo: operation.bumpTo },
     timeBounds: { minTime: inner.timeBounds.minTime, maxTime: inner.timeBounds.maxTime },
-    signatures: [inner.signatures[0], outer.signatures[0]].map(signature => signature.signature().toString('base64')),
+    signatures: [inner.signatures[0], outer.signatures[0]].map(signature => Buffer.from(signature.signature.toBytes()).toString('base64')),
   };
 }
 
@@ -42,7 +42,7 @@ export function findDisclosed(record, secrets) {
   const envelope = Buffer.from(record.envelope_xdr, 'base64');
   const text = JSON.stringify(record);
   return Object.entries(secrets).filter(([, value]) => {
-    const raw = /^G[A-Z2-7]{55}$/.test(value) ? Keypair.fromPublicKey(value).rawPublicKey()
+    const raw = /^G[A-Z2-7]{55}$/.test(value) ? Buffer.from(Keypair.fromPublicKey(value).rawPublicKey())
       : /^[0-9a-f]{64}$/.test(value) ? Buffer.from(value, 'hex') : Buffer.from(value, 'utf8');
     return envelope.includes(raw) || envelope.includes(value) || text.includes(JSON.stringify(value).slice(1, -1))
       || text.includes(raw.toString('base64'));

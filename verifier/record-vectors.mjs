@@ -50,12 +50,12 @@ await write(join(vectors, 'request-without-agree.json'), json({
   ledger: {
     successful: true, hash: tx.txHash, ledger: tx.ledger, created_at: tx.closedAt, source_account: tx.actor,
     source_account_sequence: inner.sequence, fee_account: tx.sponsor, fee_charged: '200', max_fee: outer.fee, operation_count: 1,
-    envelope_xdr: tx.envelopeXdr, memo_type: 'hash', memo: inner.memo.value.toString('base64'),
-    signatures: outer.signatures.map(signature => signature.signature().toString('base64')),
+    envelope_xdr: tx.envelopeXdr, memo_type: 'hash', memo: Buffer.from(inner.memo.value).toString('base64'),
+    signatures: outer.signatures.map(signature => Buffer.from(signature.signature.toBytes()).toString('base64')),
     preconditions: { timebounds: { min_time: inner.timeBounds.minTime, max_time: inner.timeBounds.maxTime } },
     fee_bump_transaction: { hash: tx.txHash },
-    inner_transaction: { hash: inner.hash().toString('hex'), max_fee: inner.fee,
-      signatures: inner.signatures.map(signature => signature.signature().toString('base64')) },
+    inner_transaction: { hash: Buffer.from(inner.hash()).toString('hex'), max_fee: inner.fee,
+      signatures: inner.signatures.map(signature => Buffer.from(signature.signature.toBytes()).toString('base64')) },
   },
   heldByTheTwoParties: { receipt: bytes.get(index.root), terms: [...terms.values()][0] },
 }));
