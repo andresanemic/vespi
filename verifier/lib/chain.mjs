@@ -268,7 +268,7 @@ async function readContents(version, readIndexFile, path, givenPath, seen, expec
   check(receipts.length === expected.size, 'missing-receipt-file');
   const terms = connect ? await readTerms(path, files, index.terms) : null;
   const { policy, windows } = await readPolicy(path, index.network, files.includes('policy.json'));
-  return { version, index, transactions, network, receiptsPath, terms, policy, windows };
+  return { version, index, transactions, network, receiptsPath, terms, policy, windows, passed: [] };
 }
 
 // The package policy when the package has one; otherwise each transaction's repository window.
@@ -366,6 +366,8 @@ async function verifyPackage(bundle) {
     const matched = matchConnectTerms(receipts[0], { terms, digest: index.terms, network: index.network });
     check(matched.ok, matched.reason);
   }
+  bundle.evidenceClass = connect ? chain.evidenceClass : 'completed';
+  bundle.passed.push('chainRules');
   const anchors = [];
   for (const [position, tx] of transactions.entries()) {
     const policy = policies[position];
@@ -374,11 +376,12 @@ async function verifyPackage(bundle) {
     check(connect || !previous || (tx.ledger >= previous.ledger && instant(tx.closedAt) >= instant(previous.closedAt)),
       'anchor-order-mismatch');
   }
+  // The signed memo is what ties the bytes to the signature, so both hold once every anchor was read.
+  bundle.passed.push('bytes', 'signatures');
   if (!connect) return;
   const anchored = verifyConnectAnchors(anchors);
   check(anchored.ok, anchored.reason);
   // What follows rests on values the package declares until the network corroborates them.
-  bundle.evidenceClass = chain.evidenceClass;
   bundle.verdict = 'CHECKED OFFLINE';
   bundle.checks = { inclusion: 'not checked', sevenDayLimit: 'declared', ledgerOrder: 'declared', orderInLedger: 'declared' };
 }
@@ -535,7 +538,14 @@ function validRpc(value) {
     || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)));
 }
 
-export async function run(args, request = fetch) {
+// The result as data, for a program that calls this library. `lines` is what the command line prints. Each package
+// lists in `passed` the local checks that finished and, in version 2, the state of the others in `checks`. After a
+// rejection, `packages` holds the packages that were read, as far as the verification went.
+export async function inspect(args, request = fetch) {
+  const packages = [];
+  const result = (code, lines, verdict, { reason = null, liveness = null } = {}) => ({ code, lines, verdict, reason, liveness,
+    packages: packages.map(({ evidenceClass = null, passed, checks = null, transactions }) =>
+      ({ evidenceClass, passed, checks, transactions })) });
   try {
     let parsed;
     try {
@@ -560,7 +570,6 @@ export async function run(args, request = fetch) {
     check(!values.all || (folders.length > 0 && folders.every(name => FOLDER_DIGEST.test(name))), 'invalid-batch');
     const paths = values.all ? folders.map(name => join(root, name)) : [root];
     const seen = { receipts: new Set(), transactions: new Set() };
-    const packages = [];
     for (const path of paths) {
       if (values.all) await directory(path);
       const givenPath = values.all ? join(givenRoot, basename(path)) : givenRoot;
@@ -569,19 +578,28 @@ export async function run(args, request = fetch) {
     for (const bundle of packages) await inScope(bundle.version, () => verifyPackage(bundle));
     const connect = packages.filter(({ version }) => version === 2);
     const scope = connect.length === packages.length ? CONNECT_SCOPE : SCOPE;
+    const liveness = connect.length > 0 ? LIVENESS : null;
     if (!values.offline && await verifyNetwork(packages, values.rpc, request)) {
       // A missing source keeps the result of the checks that were made.
-      return { code: 2, lines: ['UNAVAILABLE', ...connect.flatMap(describePackage), scope] };
+      return result(2, ['UNAVAILABLE', ...connect.flatMap(describePackage), scope], 'UNAVAILABLE', { liveness });
     }
-    return { code: 0, lines: [
-      values.offline ? 'CHECKED OFFLINE' : 'VERIFIED',
+    const verdict = values.offline ? 'CHECKED OFFLINE' : 'VERIFIED';
+    return result(0, [
+      verdict,
       ...(values.offline ? ['Horizon was not checked.'] : []),
       ...packages.flatMap(describePackage),
       scope,
-    ] };
+    ], verdict, { liveness });
   } catch (error) {
-    if (error instanceof Unavailable) return { code: 2, lines: ['UNAVAILABLE'] };
+    if (error instanceof Unavailable) return result(2, ['UNAVAILABLE'], 'UNAVAILABLE');
     const reason = error instanceof Rejected ? error.message : 'unreadable-package';
-    return { code: 1, lines: ['REJECTED ' + reason, ...(error.scope ?? [])] };
+    const scope = error.scope ?? [];
+    return result(1, ['REJECTED ' + reason, ...scope], 'REJECTED', { reason, liveness: scope[0] });
   }
+}
+
+// What the command line prints and its exit code.
+export async function run(args, request = fetch) {
+  const { code, lines } = await inspect(args, request);
+  return { code, lines };
 }

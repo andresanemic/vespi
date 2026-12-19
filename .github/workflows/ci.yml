@@ -50,6 +50,11 @@ jobs:
           output=$(node verifier/verify.mjs --offline --all --network mainnet "$receipts") || status=$?
           printf '%s\n' "$output"
           [[ "$status" -eq 0 && "${output%%$'\n'*}" == 'CHECKED OFFLINE' ]]
+      - name: vespi-connect MCP server (install, schema and stdio tests)
+        shell: bash
+        run: |
+          npm ci --prefix mcp/vespi-connect
+          npm test --prefix mcp/vespi-connect
 
   contributions-horizon:
     name: contributions against Horizon
