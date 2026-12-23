@@ -205,6 +205,7 @@ From `verify_package`:
 |---|---|---|
 | `UNAVAILABLE`, reason `horizon` | Horizon did not answer | Try later, or use `mode=offline` |
 | `VERIFIED` with `orderInLedger` as `declared` | RPC did not answer or no longer keeps those transactions. Providers usually keep about 7 days | The verdict stands. That one order is not corroborated |
+| `REJECTED transaction-not-found` | Horizon has no such transaction. The public servers keep about one year of history, and testnet is reset a few times a year, so an old valid package can get this result too | Use `mode=offline` for the checks that need no network |
 | `REJECTED rpc-mismatch` | Horizon confirmed the transactions, but the RPC server gave other data for one of them. The package may be wrong, or the RPC server may be | Ask another provider, as explained below |
 | `REJECTED unsafe-directory` | The path does not exist, is a file or is not a local folder. On Windows, any path that starts with `\\` is refused too, such as `\\server\share` | Use the absolute path of a folder on your disk |
 | `REJECTED expected-network-mismatch` | The package belongs to the other network | Change `network` |

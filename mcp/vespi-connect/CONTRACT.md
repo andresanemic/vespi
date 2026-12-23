@@ -19,7 +19,7 @@ MCP revision `2026-07-28` over stdio, confirmed against the official specificati
 
 ## The files
 
-- [`tools.schema.json`](tools.schema.json): the tool definitions as `tools/list` will serve them (`name`, `title`, `description`, `inputSchema`, `outputSchema`). `tools` holds the three base tools; `optional.tools` holds `prepare_need`, which a server may leave out and still meet the contract. Each schema is self-contained, with no `$ref`, because it is served on its own.
+- [`tools.schema.json`](tools.schema.json): the tool definitions as `tools/list` serves them (`name`, `title`, `description`, `inputSchema`, `outputSchema`). `tools` holds the three base tools; `optional.tools` holds `prepare_need`, which a server may leave out and still meet the contract. Each schema is self-contained, with no `$ref`, because it is served on its own.
 - [`schema.test.mjs`](schema.test.mjs): compiles every schema with `ajv` and, per tool, checks inputs and outputs the API document admits and rejects. Run it with `npm ci` and `npm test` in this folder. `ajv` is a development dependency.
 - [`server.mjs`](server.mjs): the server. It adds one runtime dependency, the official MCP SDK (`@modelcontextprotocol/server`), pinned to an exact version. [`verdict.mjs`](verdict.mjs) runs the verifier and puts its result in the words of `verify_package`.
 - [`stdio.test.mjs`](stdio.test.mjs): a separate client that starts the server as another process and calls the three tools. `npm test` runs it too. [`call.mjs`](call.mjs) is a small client for one call from the command line.
