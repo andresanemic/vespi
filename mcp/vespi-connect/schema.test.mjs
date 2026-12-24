@@ -237,3 +237,12 @@ test('prepare_need, optional: input and output', () => {
   admits(output, { link: 'https://vespi.xyz/app/publicar#draft=' + 'A'.repeat(5462) });
   rejects(output, { link: 'https://vespi.xyz/app/publicar#draft=' + 'A'.repeat(5463) });
 });
+
+// Close times are compared in whole seconds: a smaller fraction inside the same second is not a step out of order.
+test('the pair out of order is found in whole seconds', async () => {
+  const { outOfOrder } = await import('./verdict.mjs');
+  const step = (ledger, applicationOrder, closedAt) => ({ ledger, applicationOrder, closedAt });
+  assert.equal(outOfOrder([step(10, 1, '2026-12-21T16:00:00.900Z'), step(11, 5, '2026-12-21T16:00:00.100Z'),
+    step(11, 4, '2026-12-21T16:00:00.100Z')]), 'orderInLedger');
+  assert.equal(outOfOrder([step(10, 1, '2026-12-21T16:00:01Z'), step(11, 1, '2026-12-21T16:00:00Z')]), 'ledgerOrder');
+});

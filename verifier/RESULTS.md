@@ -272,6 +272,10 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect Same ledger with two close times (completed) | REJECTED close-time-mismatch |
 | Connect AGREE in the next ledger, in the same second (agreement) | CHECKED OFFLINE |
 | Connect AGREE in the next ledger, in the same second (completed) | CHECKED OFFLINE |
+| Connect AGREE in an earlier ledger, in the same second (agreement) | REJECTED anchor-order-mismatch |
+| Connect AGREE in an earlier ledger, in the same second (completed) | REJECTED anchor-order-mismatch |
+| Connect AGREE in the next ledger, in the same second with a smaller fraction (agreement) | CHECKED OFFLINE |
+| Connect AGREE in the next ledger, in the same second with a smaller fraction (completed) | CHECKED OFFLINE |
 | Connect First transaction of its ledger (agreement) | CHECKED OFFLINE |
 | Connect First transaction of its ledger (completed) | CHECKED OFFLINE |
 | Connect AGREE without a close time (agreement) | REJECTED invalid-manifest-entry |
@@ -769,7 +773,7 @@ A mutant counts as killed only when every package of the case detects it, the pa
 | bumpTo is zero on ACCEPT | Connect ACCEPT bumps the sequence (completed) |
 | one close time per ledger | Connect Same ledger with two close times (agreement); Connect Same ledger with two close times (completed) |
 | order by close time | Connect AGREE closes before the REQUEST (agreement); Connect AGREE closes before the REQUEST (completed) |
-| order by ledger | Connect AGREE in an earlier ledger (agreement); Connect AGREE in an earlier ledger (completed) |
+| order by ledger | Connect AGREE in an earlier ledger (agreement); Connect AGREE in an earlier ledger (completed); Connect AGREE in an earlier ledger, in the same second (agreement); Connect AGREE in an earlier ledger, in the same second (completed) |
 | order inside a ledger | Connect AGREE in the same ledger, applied before (agreement); Connect AGREE in the same ledger, applied before (completed) |
 | strict order inside a ledger | Connect AGREE in the same ledger with the same application order (agreement); Connect AGREE in the same ledger with the same application order (completed) |
 | order inside a ledger only there | Connect valid (agreement); Connect valid (completed) |

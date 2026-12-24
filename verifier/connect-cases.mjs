@@ -170,6 +170,13 @@ const rows = [
     { step: at(AGREE, { gap: 0, ledger: 5000, order: 3 }) }, 'both'],
   ['Same ledger with two close times', 'close-time-mismatch', { step: at(AGREE, { gap: 5, ledger: 5000, order: 4 }) }, 'both'],
   ['AGREE in the next ledger, in the same second', OK, { step: at(AGREE, { gap: 0, ledger: 5001, order: 1 }) }, 'both'],
+  ['AGREE in an earlier ledger, in the same second', 'anchor-order-mismatch',
+    { step: at(AGREE, { gap: 0, ledger: 4999, order: 4 }) }, 'both'],
+  ['AGREE in the next ledger, in the same second with a smaller fraction', OK, { step: at(AGREE, { gap: 0, ledger: 5001 }),
+    edit: ({ transactions: [request, agree] }) => {
+      request.closedAt = request.closedAt.replace('Z', '.900Z');
+      agree.closedAt = agree.closedAt.replace('Z', '.100Z');
+    } }, 'both'],
   ['First transaction of its ledger', OK, { step: at(0, { order: 1 }) }, 'both'],
   ['AGREE without a close time', 'invalid-manifest-entry', { edit: ({ transactions }) => { delete transactions[AGREE].closedAt; } }, 'both'],
   ['AGREE with a malformed close time', 'invalid-close-time', { edit: closedAt(AGREE, '2026-12-21 17:00:00') }, 'both'],

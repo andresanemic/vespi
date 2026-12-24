@@ -38,10 +38,11 @@ const FAILED = {
 export const REASONS = new Map(Object.entries(FAILED).flatMap(([check, reasons]) => reasons.split(/\s+/).map(reason => [reason, check])));
 
 // One reason covers both orders. The verifier stops at the first pair out of order, and that pair tells which one it was.
-function outOfOrder(transactions) {
+export function outOfOrder(transactions) {
+  const second = tx => Math.floor(Date.parse(tx.closedAt) / 1000);
   const pair = transactions.findIndex((tx, position) => {
     const previous = transactions[position - 1];
-    return previous && (Date.parse(tx.closedAt) < Date.parse(previous.closedAt) || tx.ledger < previous.ledger
+    return previous && (second(tx) < second(previous) || tx.ledger < previous.ledger
       || (tx.ledger === previous.ledger && tx.applicationOrder <= previous.applicationOrder));
   });
   return transactions[pair].ledger === transactions[pair - 1].ledger ? 'orderInLedger' : 'ledgerOrder';

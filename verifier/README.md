@@ -47,7 +47,7 @@ It also states what each check rests on, because that depends on the sources you
 | Order of the steps across ledgers | declared | checked | checked |
 | Order of the steps inside one ledger | declared | declared | checked |
 
-`--rpc` takes the URL of a Stellar RPC server for the network of the package. There is no default provider. An RPC server keeps a limited history (its documentation gives about 7 days as the stock setting), so it may not know an older transaction. If RPC gives no usable answer, the order inside one ledger is reported as `UNAVAILABLE` and the verdict stands. If Horizon gives none, the verdict is `UNAVAILABLE` and the checks made without it keep their result. `REJECTED transaction-not-found` means that Horizon has no such transaction. The public Horizon servers keep about one year of history, and testnet is reset a few times a year, so an old valid package can also get this result. Use `--offline` for the checks that need no network. Source: Stellar developer documentation, [`getTransaction`](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getTransaction), read on 2026-12-18.
+`--rpc` takes the URL of a Stellar RPC server for the network of the package. There is no default provider. An RPC server keeps a limited history (its documentation gives about 7 days as the stock setting), so it may not know an older transaction. If RPC gives no usable answer, the order inside one ledger is reported as `UNAVAILABLE` and the verdict stands. If Horizon gives none, the verdict is `UNAVAILABLE` and the checks made without it keep their result. `REJECTED transaction-not-found` means that Horizon has no such transaction. The public Horizon servers keep about one year of history, and testnet is reset a few times a year, so an old valid package can also get this result. Use `--offline` for the checks that need no network. Sources, Stellar developer documentation: [`getTransaction`](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/getTransaction), read on 2026-12-18; [Horizon](https://developers.stellar.org/docs/data/apis/horizon) and [testnet resets](https://developers.stellar.org/docs/networks#testnet-and-futurenet-data-reset), read on 2026-12-23.
 
 Every version 2 verdict carries the line `Liveness: determined by the app; not checked by this verifier`. A verdict does not say whether the requester owned the need, whether another agreement won the same need, whether the agreement was left unfinished, or whether the work was good.
 
@@ -55,7 +55,7 @@ Every version 2 verdict carries the line `Liveness: determined by the app; not c
 
 - `VERIFIED` (0) means the local checks and Horizon checks passed.
 - `CHECKED OFFLINE` (0) means the local checks passed without Horizon.
-- `REJECTED <reason>` (1) identifies invalid evidence.
+- `REJECTED <reason>` (1) means that a check failed. `transaction-not-found` can also mean that Horizon no longer keeps the transaction.
 - `UNAVAILABLE` (2) means Horizon could not provide a usable response. For version 2 packages the checks that were made follow.
 
 A passing verdict lists the network, root, accounts and roles, transactions, sponsor, and policy source. Each version 1 package also gets `Delivery permission: checked (SEP-53, <account>)`, identifying the signing requester, or `Delivery permission: none in package`. Delivery consent is outside scope for packages without signed permission. Attendance, work quality, factual claims, and account holders' identities are outside scope.

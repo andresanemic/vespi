@@ -325,7 +325,7 @@ function verifyEnvelope(receipt, tx, network, policy) {
   check(Number.isFinite(closed), 'invalid-close-time');
   check(closed >= instant(policy.validFrom), 'sponsor-not-yet-valid');
   check(closed < instant(policy.expiresAt), 'sponsor-expired');
-  return { kind: receipt.kind, ledger: tx.ledger, applicationOrder: tx.applicationOrder, closedAt: closed,
+  return { kind: receipt.kind, ledger: tx.ledger, applicationOrder: tx.applicationOrder, closedAt: Math.floor(closed / 1000) * 1000,
     bumpTo: operation.bumpTo, maxTime: inner.timeBounds?.maxTime };
 }
 

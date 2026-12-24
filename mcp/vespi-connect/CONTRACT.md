@@ -1,6 +1,6 @@
 # `vespi-connect` MCP contract
 
-**Status: FROZEN with [`docs/CONNECT_API_V1.md`](../../docs/CONNECT_API_V1.md) revision 5.2, 2026-12-18, approved by the project owner.** This folder holds the contract of the local MCP server, its tool schemas and the server built against them. To install and use it, read the [guide](README.md).
+**Status: FROZEN with [`docs/CONNECT_API_V1.md`](../../docs/CONNECT_API_V1.md) revision 5.3, 2026-12-23, approved by the project owner.** This folder holds the contract of the local MCP server, its tool schemas and the server built against them. To install and use it, read the [guide](README.md).
 
 The API document governs. This file says where each part of the MCP contract lives and adds only what belongs to the MCP layer.
 
@@ -11,7 +11,7 @@ The API document governs. This file says where each part of the MCP contract liv
 - How the read tools report an error, how tool calls are limited, the API base URL and how to change it: [Errors of the tools](../../docs/CONNECT_API_V1.md#errors-of-the-tools), [Limits of the tool calls](../../docs/CONNECT_API_V1.md#limits-of-the-tool-calls) and [API base URL](../../docs/CONNECT_API_V1.md#api-base-url).
 - The data the read tools pass on: [Public data model](../../docs/CONNECT_API_V1.md#public-data-model).
 - The results each layer must give: [Acceptance tests](../../docs/CONNECT_API_V1.md#acceptance-tests).
-- The receipt format and what a verdict can and cannot prove: [`docs/CONTRIBUTIONS_CONNECT_V1.md`](../../docs/CONTRIBUTIONS_CONNECT_V1.md), frozen on 2026-12-09.
+- The receipt format and what a verdict can and cannot prove: [`docs/CONTRIBUTIONS_CONNECT_V1.md`](../../docs/CONTRIBUTIONS_CONNECT_V1.md), frozen on 2026-12-09 and now at revision 8.
 
 ## Protocol
 

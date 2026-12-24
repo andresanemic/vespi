@@ -1,6 +1,6 @@
 {
   "description": "Tool definitions of the local MCP server vespi-connect, as tools/list will serve them. Written from docs/CONNECT_API_V1.md, which governs where the two differ. Each inputSchema and outputSchema is self-contained: it is served alone, so it holds no $ref.",
-  "contract": "docs/CONNECT_API_V1.md, revision 5.2",
+  "contract": "docs/CONNECT_API_V1.md, revision 5.3",
   "protocolRevision": "2026-07-28",
   "dialect": "https://json-schema.org/draft/2020-12/schema",
   "tools": [

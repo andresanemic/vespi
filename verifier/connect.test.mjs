@@ -270,6 +270,8 @@ test('the exporter builds the partial package of the same agreement', async () =
   assert.equal(built.terms.bytes.toString('utf8'), [...bundle.terms.values()][0]);
 
   const build = options => buildAgreementPackage({ evidence, root, rpc: RPC, policyLimits: limits, request, ...options });
+  const first = await build({ request: connectNetwork([bundle], { rpcReply: () => ({ applicationOrder: 1 }) }) });
+  assert.deepEqual(first.transactions.map(tx => tx.applicationOrder), [1, 1]);
   for (const [options, message] of [
     [{ rpcReply: () => ({ status: 'NOT_FOUND', applicationOrder: 0 }) }, /does not report the application order/],
     [{ rpcReply: () => ({ applicationOrder: 0 }) }, /does not report the application order/],

@@ -1,13 +1,13 @@
 # Vespi Connect public API v1 and local MCP `vespi-connect`
 
-**Status: FROZEN, revision 5.2, 2026-12-18. Approved by the project owner.** What is already served is in the [changelog](../CHANGELOG.md), not here. A change to this text is a new revision, with an independent reading and the owner's approval. Revision 2 answers an independent reading of revision 1; revision 3 closes what the tool schemas needed; revision 4 answers the second independent reading and revision 5 the third (see the end of this document). Revision 5.1 (2026-12-11, approved by the project owner) only removes a citation of a private working file from the rate-limit paragraph; no rule, value or schema changed, so it needs no new reading. Revision 5.2 (2026-12-18) writes down response details that building the API settled, and removes a citation of a file kept outside this repository; no field, limit or privacy rule changed. This is the versioned D3 interface contract that the Connect sprint commits to in Week 1.
+**Status: FROZEN, revision 5.3, 2026-12-23. Approved by the project owner.** What is already served is in the [changelog](../CHANGELOG.md), not here. A change to this text is a new revision, with an independent reading and the owner's approval. Revision 2 answers an independent reading of revision 1; revision 3 closes what the tool schemas needed; revision 4 answers the second independent reading and revision 5 the third (see the end of this document). Revision 5.1 (2026-12-11, approved by the project owner) only removes a citation of a private working file from the rate-limit paragraph; no rule, value or schema changed, so it needs no new reading. Revision 5.2 (2026-12-18) writes down response details that building the API settled; no field, limit or privacy rule changed. Revision 5.3 (2026-12-23) removes a citation of a file kept outside this repository and a sentence that was out of date, and says "the app's data model" where it used an internal name; no rule, value or schema changed. This is the versioned interface contract that the Connect sprint commits to in Week 1.
 
 It describes two interfaces built on the same public data:
 
 - a read-only HTTP API at `https://vespi.xyz/api/connect/v1/`;
 - a local MCP server, `vespi-connect`, that runs on the user's machine over stdio.
 
-Both expose only consented public data. Neither signs, publishes or holds anyone's secret. The receipt format and the verification rules they report on are fixed by [`CONTRIBUTIONS_CONNECT_V1.md`](CONTRIBUTIONS_CONNECT_V1.md), frozen on 2026-12-09; this document does not change them.
+Both expose only consented public data. Neither signs, publishes or holds anyone's secret. The receipt format and the verification rules they report on are fixed by [`CONTRIBUTIONS_CONNECT_V1.md`](CONTRIBUTIONS_CONNECT_V1.md), frozen on 2026-12-09 and now at revision 8; this document does not change them.
 
 ## Scope, from the approved application
 
@@ -79,12 +79,12 @@ Query parameters, all optional except `network`:
 |---|---|
 | `network` | Required. `testnet` or `mainnet`. |
 | `q` | Free text, 2 to 100 characters. A need matches when `q` appears inside its `title`, its `body` or one of its `skills`. |
-| `skill` | One skill, 1 to 40 characters, the limit of a skill in the D1 data model. A need matches when `skill` equals one of its `skills`, whole. |
+| `skill` | One skill, 1 to 40 characters, the limit of a skill in the app's data model. A need matches when `skill` equals one of its `skills`, whole. |
 | `language` | A lowercase ISO 639 code, 2 or 3 letters, as in the `language` field. Any other value is `invalid_query`. |
 | `cursor` | Opaque cursor from a previous page. |
 | `limit` | 1 to 50; default 20. |
 
-Characters are Unicode code points, as the D1 data model counts them, and the limits apply to the value as sent. `q` and `skill`, and the text they are compared with, are folded the way Discover folds them: NFD, removal of the characters with the Unicode `Diacritic` property, NFC, lowercase and trimming. So `diseno` finds `diseño`, and `react` equals the skill `React`. A `q` or `skill` that is empty after folding, or that contains a control or format character (`\p{Cc}`, `\p{Cf}`), is `invalid_query`. A need is listed only when it matches every parameter given.
+Characters are Unicode code points, as the app's data model counts them, and the limits apply to the value as sent. `q` and `skill`, and the text they are compared with, are folded the way Discover folds them: NFD, removal of the characters with the Unicode `Diacritic` property, NFC, lowercase and trimming. So `diseno` finds `diseño`, and `react` equals the skill `React`. A `q` or `skill` that is empty after folding, or that contains a control or format character (`\p{Cc}`, `\p{Cf}`), is `invalid_query`. A need is listed only when it matches every parameter given.
 
 Response: `{ "ok": true, "items": [Need...], "next": cursor-or-null }`.
 
@@ -196,7 +196,7 @@ A read-only remote MCP, with `search_needs` and `get_receipt_reference` only, se
 
 ## Acceptance tests
 
-From the approved application, D3: the five variants a separate client runs from a clean checkout, with the result each layer must give.
+From the approved application: the five variants a separate client runs from a clean checkout, with the result each layer must give.
 
 | Variant | API | MCP |
 |---|---|---|
@@ -220,6 +220,6 @@ Resolved in revision 5, after the third reading: `orderInLedger` of a version 1 
 
 Resolved in revision 4, after the second reading: the folding of `q` and `skill` made the same as Discover's, with a `q` or `skill` that is empty once folded or carries a control or format character rejected; `checks` never `passed` for what rests only on declared values, `UNAVAILABLE` for what needed Horizon when it did not answer, and the version 1 values of `sevenDayLimit` and `class`; `VERIFIED` and `CHECKED OFFLINE` tied to checked bytes, signatures and chain rules and to a class; the override variable renamed `VESPI_CONNECT_API_ORIGIN`, an origin to which the server appends the path; what `/receipts/{root}` reveals about a link-only need, stated instead of denied; the rate limit of tool calls the MCP revision requires; and the proposed API rate limit moved from 60 to 120 per minute per IP, still a proposal.
 
-Resolved in revision 3: the MCP revision and the stdio transport, confirmed against the official specification on 2026-12-10 (`2026-07-28`); the JSON Schemas of the three tools and of the optional fourth in `mcp/vespi-connect/tools.schema.json`, with a test that admits and rejects inputs and outputs of each; how the tools report an error, keeping `UNAVAILABLE` with source `api` from the acceptance table; the default API base URL and its override; how `q` and `skill` match, and `skill` limited to 40 characters as in the D1 data model; for the receipts route, the public format of `root`, its own statement of identical not-found answers and what a version 1 root answers; the entries of `checks` in `verify_package`; and `reason` of `verify_package` no longer names `rpc`, since RPC not answering never changes the verdict.
+Resolved in revision 3: the MCP revision and the stdio transport, confirmed against the official specification on 2026-12-10 (`2026-07-28`); the JSON Schemas of the three tools and of the optional fourth in `mcp/vespi-connect/tools.schema.json`, with a test that admits and rejects inputs and outputs of each; how the tools report an error, keeping `UNAVAILABLE` with source `api` from the acceptance table; the default API base URL and its override; how `q` and `skill` match, and `skill` limited to 40 characters as in the app's data model; for the receipts route, the public format of `root`, its own statement of identical not-found answers and what a version 1 root answers; the entries of `checks` in `verify_package`; and `reason` of `verify_package` no longer names `rpc`, since RPC not answering never changes the verdict.
 
-Resolved in revision 2, after the first reading: no shared caching of needs; acceptance results each layer can actually give; the fields aligned with the D1 data model (`createdAt`, `owner` as an account, ISO 639 `language`, `listing`, network names); effective state; the order of `action`; what `evidence` holds; the scope of `/receipts/{root}`; the verdict rule of `verify_package`; and identical not-found answers.
+Resolved in revision 2, after the first reading: no shared caching of needs; acceptance results each layer can actually give; the fields aligned with the app's data model (`createdAt`, `owner` as an account, ISO 639 `language`, `listing`, network names); effective state; the order of `action`; what `evidence` holds; the scope of `/receipts/{root}`; the verdict rule of `verify_package`; and identical not-found answers.
