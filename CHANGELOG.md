@@ -1,5 +1,76 @@
 # Changelog
 
+## Vespi Connect · Instawards 2 · Week 2
+
+December 18–24, 2026 · Evidence checked through December 24, 2026
+
+Last week you could post what you need and see who wanted to help. This week two people can agree on the work before it starts. On your need, you choose one person and write down what you're asking for, by when, and how it will be reviewed. You sign it from your own Stellar account. The person you chose reads the same terms and accepts them with their own signature, or says no.
+
+Agreements are signed on Stellar testnet for now. An agreement says that two people agreed. It doesn't say the work was done, and the app and the verifier keep the two apart.
+
+### Added
+
+- **Choosing a person.** My needs shows who's interested, with their notes. You pick one, and nobody else is told unless the agreement is confirmed.
+- **Agreeing on the terms.** You write the request, the day it's due and how it will be reviewed. Both people see the same day, wherever they live. Before each signature, the app shows the terms, the network, and what will be visible on Stellar.
+- **Saying no.** The person you chose can decline and add a private note. The app shows it only to the two of you.
+- **One agreement at a time.** If someone accepts while you're sending a new request, the one Stellar applied first counts. If the answer from the network is lost, the app keeps looking for that same signature and doesn't ask for another one while the first could still be confirmed. A request with no answer lapses after 7 days.
+- **Closing, expiring and leaving work unfinished.** Each person sees what happened and what they can do next. Unfinished work never counts as a contribution.
+- **Agreements in Home and My contributions.** Home shows what needs you first. When nothing does, it shows what's waiting on someone else, or needs where you could help.
+- **Report a need.** Anyone can report one without an account, and we don't store who did. The team can hide a need and show it again, and its owner sees that it's hidden.
+- **The verifier reads agreements.** It checks who signed, that both signed the same terms, and that the request came first. An agreement with no accepted delivery is reported as agreed, not completed. Packages from the first Instaward give the same result as before. [Verifier](https://github.com/andresanemic/vespi/blob/connect-2026-week-2/verifier/README.md).
+- **A public, read-only API.** It lists needs published in Discover and gives references to published receipts. No account is needed, and the limit is about 120 requests per minute per IP. [API contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-2/docs/CONNECT_API_V1.md).
+- **A local MCP server.** An AI assistant can find public needs, get a receipt reference and run the verifier on your own machine. It never signs, publishes or asks for a key. [Install guide](https://github.com/andresanemic/vespi/blob/connect-2026-week-2/mcp/vespi-connect/README.md).
+
+### Changed
+
+- **The guide has eight steps** and a new layout. It adds choosing who to work with and agreeing before you start. [Guide](https://vespi.xyz/guide).
+- **Home shows a fifth step, Agreement,** when a contribution comes from a need.
+- The tabs in My contributions fit on one line.
+
+### Fixed
+
+- Two quick taps on Create account could create two accounts. They now create one.
+- The Spanish home page had an English title, and a link with `lang=EN` in capitals opened the app in Spanish. Both follow the language now.
+- If you change the title of a need after signing, the agreement keeps the title it was signed under.
+- When Home or My contributions can't load something, they say so. Before, they could say you had nothing to do.
+- The verifier and the app stop reading an answer from Horizon or Stellar RPC at 4 MiB. An endless answer could fill the memory.
+
+### Week 2 commitments
+
+A row is complete when its evidence is public.
+
+| Commitment | Status | Public evidence |
+| --- | --- | --- |
+| Request-to-agreement transition | Complete. Live in the app, on testnet | [The app](https://vespi.xyz/app) |
+| Independent signatures | Complete. Each person signs from their own account | [Request](https://stellar.expert/explorer/testnet/tx/97f5a353f665845a4a8a636cc4aef927ac9f8fafb4a610ce68ff16928ecdcc38) · [Agreement](https://stellar.expert/explorer/testnet/tx/e7c70d0b9d023c01c44514c4f5ccc30dae0974882ce2f221bbaf9bdf6c423766) |
+| Duplicate prevention | Complete. The results of the tests are public | [Agreement test results](https://github.com/andresanemic/vespi/releases/download/connect-2026-week-2/connect-week-2-agreement-tests.txt) |
+| Public read-only API | Complete. Live | [Needs on testnet](https://vespi.xyz/api/connect/v1/needs?network=testnet) · [API contract](https://github.com/andresanemic/vespi/blob/connect-2026-week-2/docs/CONNECT_API_V1.md) |
+| Local MCP tools | Complete. You install it from this repository | [Install guide](https://github.com/andresanemic/vespi/blob/connect-2026-week-2/mcp/vespi-connect/README.md) · [CI](https://github.com/andresanemic/vespi/actions/workflows/ci.yml) |
+| Testnet agreement and verifier output | Complete. Anyone can check it | [Testnet package](https://github.com/andresanemic/vespi/tree/connect-2026-week-2/contributions/receipts/testnet/cfe7be732b77c5fdb5a4343d9f7c2bafeed0b4e718d0ae7281d51b1feda54087) · [Verifier output](https://github.com/andresanemic/vespi/releases/download/connect-2026-week-2/connect-week-2-verifier-output.txt) |
+| Adversarial and contract tests | Complete. The app tests come from our own CI | [Agreement test results](https://github.com/andresanemic/vespi/releases/download/connect-2026-week-2/connect-week-2-agreement-tests.txt) · [API test results](https://github.com/andresanemic/vespi/releases/download/connect-2026-week-2/connect-week-2-api-tests.txt) |
+
+The app tests passed in CI on December 24, on the version of the app that is live. SHA-256 of the three files: agreement tests `d9657272d546d1d03da96407e8caeb3bf648610f8653b8680c8a1c3cb728989c`, API tests `b7d4d9ed2f1eaf0da098c21e3a92ab30c5bbc1682d3bee089bc7bcf0c44d7dfc`, verifier output `6a231bea7995264a1f82bcb45ce559b4c7146905ccd32ddf4c7e57d25275db28`.
+
+### What we learned
+
+**An update that would have failed quietly.** Before building the signature, we updated the Stellar SDK. The new version returns signatures and digests in a different format, and part of our code would have kept running with a different result and no error. One example: the check that recognizes a receipt's memo would have rejected every receipt. We compared 1,097 values from before and after, and they are identical. A separate AI agent, which hadn't done the update, repeated the comparison and got the same file. It also found seven places in the app where that mistake could come back and none of our automated checks would notice. The code there was right. Those seven signatures now have their own tests.
+
+**A last check against Stellar's documentation.** From this week, before we publish, an AI agent that didn't build the work checks what we say about Stellar against Raven, a service that searches Stellar's documentation and ecosystem. On the public part, it checked 22 statements. One was wrong: we allowed a transaction to be number zero in its ledger, and the count starts at one. It also found something our guides didn't say: public servers keep about a year of history, so an old valid package can stop being confirmed online. Both are corrected. In the app, it checked 32 more. Three sentences people read promised something that wasn't exact. One said that nothing was recorded when a signature failed, and Stellar does keep a record of a failed attempt that reached the network. We rewrote the three. It had already shaped the design: when it's safe to ask a person to sign again, and saving the order of transactions when they're confirmed, because public servers keep it for about 7 days.
+
+**A rule that protected people and could also hurt them.** We had added a limit: a signature without its order after 8 days was dropped. An AI agent reviewing that code found that this could erase an agreement both people had already signed. A signature that reached the network is now never dropped because of time.
+
+### Limits
+
+- Agreements are signed only on testnet. A first security review, done by an AI agent that didn't build the app, found nothing against publishing this week with mainnet closed. It asked for four changes before opening mainnet, among them that the app compare what you're about to sign with what it shows you. Mainnet opens after those changes, a second review and a testnet check of time bounds.
+- Someone without an account can't open an agreement in the app yet. That view comes in Week 3, when people's agreements start to be published.
+- The API and the MCP server don't list any Connect agreement yet, including the testnet one in this repository.
+- The app's code is private. Its test results come from our own CI, and nobody outside the team can rerun them. The verifier, the MCP server and the testnet package can be checked by anyone.
+- The testnet agreement was signed by accounts the team created for this test. No one outside the team has completed a Connect agreement yet. Our application plans that for Week 4.
+
+### Next
+
+Publishing agreements as evidence, the full four-step chain from need to acceptance, and the first team agreement on Stellar mainnet once the security review passes.
+
 ## Vespi Connect · Instawards Chile 2 · Week 1
 
 December 7–11, 2026 · Updated December 18, 2026 · Evidence checked through December 18, 2026
