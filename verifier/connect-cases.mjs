@@ -119,14 +119,14 @@ export function connectNetwork(bundles, { reply, respond, rpcReply, rpcRespond }
       const { tx, step } = rows.find(row => row.tx.txHash === params.hash);
       const result = { status: 'SUCCESS', txHash: tx.txHash, ledger: tx.ledger, applicationOrder: tx.applicationOrder,
         envelopeXdr: tx.envelopeXdr, feeBump: true, ...rpcReply?.(step) };
-      return rpcRespond?.(step) ?? { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: 1, result }) };
+      return rpcRespond?.(step) ?? Response.json({ jsonrpc: '2.0', id: 1, result });
     }
     const { tx, step } = rows.find(row => url === (row.tx.network === PUBNET ? 'https://horizon.stellar.org'
       : 'https://horizon-testnet.stellar.org') + '/transactions/' + row.tx.txHash);
-    return respond?.(step) ?? { ok: true, status: 200, json: async () => ({
+    return respond?.(step) ?? Response.json({
       successful: true, hash: tx.txHash, ledger: tx.ledger, created_at: tx.closedAt, envelope_xdr: tx.envelopeXdr,
       source_account: tx.actor, fee_account: tx.sponsor, ...reply?.(step),
-    }) };
+    });
   };
 }
 
@@ -329,6 +329,7 @@ const missing = ': UNAVAILABLE (the source gave no usable answer)';
 const declared = ': declared by the package, not corroborated';
 const INSIDE = 'Order of the steps inside one ledger';
 const down = { ok: false, status: 503 };
+const OVERSIZED = 'x'.repeat(4 * 1024 * 1024);
 // The four lines that need a network: inclusion, the 7-day limit, the order across ledgers and inside one.
 const states = (inclusion, limit, across, inside) => ['Signed bytes, signatures and chain rules: passed',
   'Inclusion and success on the network' + inclusion, '7-day limit of the agreement' + limit,
@@ -358,7 +359,10 @@ const networkRows = [
     rpcReply: step(0, { status: 'NOT_FOUND', ledger: 0, applicationOrder: 0, envelopeXdr: '' }) })],
   ['RPC is down', 'VERIFIED', withRpc({ lines: horizon(passed, missing), rpcRespond: () => down })],
   ['RPC answers with an error', 'VERIFIED', withRpc({ lines: horizon(passed, missing),
-    rpcRespond: () => ({ ok: true, status: 200, json: async () => ({ error: { code: -32602 } }) }) })],
+    rpcRespond: () => Response.json({ error: { code: -32602 } }) })],
+  // Everything they say is right, and there is too much of it: an answer has a size, whoever gives it.
+  ['Horizon answers without end', 'UNAVAILABLE', { reply: step(1, { padding: OVERSIZED }), lines: horizon(missing, declared) }],
+  ['RPC answers without end', 'VERIFIED', withRpc({ lines: horizon(passed, missing), rpcReply: step(1, { padding: OVERSIZED }) })],
   ...['applicationOrder', 'envelopeXdr', 'ledger'].map(field => ['RPC answers without ' + field, 'VERIFIED',
     withRpc({ lines: horizon(passed, missing), rpcReply: () => ({ [field]: undefined }) })]),
   ['RPC application order differs', 'REJECTED rpc-mismatch', withRpc({ rpcReply: step(1, { applicationOrder: 9 }) })],

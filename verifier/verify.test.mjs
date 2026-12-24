@@ -133,10 +133,10 @@ function horizon(bundles, change = () => ({}), respond = (_tx, _options, respons
   return async (url, options) => {
     const tx = rows.get(url);
     assert.ok(tx, 'Horizon URL must match an exported transaction on its declared network');
-    return respond(tx, options, { ok: true, status: 200, json: async () => ({
+    return respond(tx, options, Response.json({
       successful: true, hash: tx.txHash, ledger: tx.ledger, created_at: tx.closedAt, envelope_xdr: tx.envelopeXdr,
       source_account: tx.actor, fee_account: tx.sponsor, ...change(tx),
-    }) });
+    }));
   };
 }
 
@@ -429,7 +429,10 @@ const perStep = [0, 1, 2].flatMap(step => [
     step, respond: () => ({ ok: false, status: 404 }),
   }],
   ['Horizon HTTP 503 at step ' + step, 'UNAVAILABLE', {
-    step, respond: (_tx, _options, response) => ({ ...response, ok: false, status: 503 }),
+    step, respond: (_tx, _options, response) => new Response(response.body, { status: 503 }),
+  }],
+  ['Horizon answer without end at step ' + step, 'UNAVAILABLE', {
+    step, reply: () => ({ padding: 'x'.repeat(4 * 1024 * 1024) }),
   }],
   ['Horizon redirect at step ' + step, 'UNAVAILABLE', { step, respond: (_tx, options, response) => {
     if (options?.redirect === 'error') throw new TypeError('simulated fetch redirect');
@@ -634,7 +637,7 @@ test('contribution evidence', async t => {
     ['Unsupported version 3 index', reject('unsupported-version'), { edit: ({ index }) => { index.version = 3; } }],
     ['Version 1 and version 2 packages in one batch', VALID, { batch: 'mixed' }],
     ['Version 1 and version 2 packages with Horizon down', 'UNAVAILABLE', {
-      batch: 'mixed', respond: () => ({ ok: false, status: 503 }), lines: outageLines,
+      batch: 'mixed', respond: (_tx, _options, response) => new Response(response.body, { status: 503 }), lines: outageLines,
     }],
     ...[...offlineCases, ...networkCases, ...extraCases].map(({ label, expected, evidenceClass, options }) =>
       [label, expected, { ...options, evidenceClass }]),

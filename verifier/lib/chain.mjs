@@ -30,6 +30,7 @@ const MAX_STEPS = 64;
 const MAX_PACKAGES = 128;
 const MANIFEST_LIMIT = 512 * 1024;
 const FILE_LIMIT = 16 * 1024;
+const ANSWER_LIMIT = 4 * 1024 * 1024;
 const INDEX_FIELDS = 'version root network receipts';
 const STEP_FIELDS = 'digest kind role account prev txHash ledger explorer';
 // SEP-53 signature by the requester, as 64-byte hexadecimal or canonical base64.
@@ -386,6 +387,18 @@ async function verifyPackage(bundle) {
   bundle.checks = { inclusion: 'not checked', sevenDayLimit: 'declared', ledgerOrder: 'declared', orderInLedger: 'declared' };
 }
 
+// A source that answers without end is a source without an answer: reading stops at the limit.
+async function readJson(response) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > ANSWER_LIMIT) throw new Unavailable();
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
 async function verifyHorizon({ transactions, network }, request) {
   for (const tx of transactions) {
     let actual;
@@ -395,7 +408,7 @@ async function verifyHorizon({ transactions, network }, request) {
       });
       check(response.status !== 404, 'transaction-not-found');
       if (!response.ok) throw new Unavailable();
-      actual = await response.json();
+      actual = await readJson(response);
     } catch (error) {
       if (error instanceof Rejected) throw error;
       throw new Unavailable();
@@ -426,7 +439,7 @@ async function verifyOrder(tx, rpc, request) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: { hash: tx.txHash } }),
     });
-    if (response.ok) actual = (await response.json())?.result;
+    if (response.ok) actual = (await readJson(response))?.result;
   } catch {}
   if (!['SUCCESS', 'FAILED'].includes(actual?.status) || typeof actual.envelopeXdr !== 'string'
     || !Number.isSafeInteger(actual.ledger) || !Number.isSafeInteger(actual.applicationOrder)) throw new Unavailable();
