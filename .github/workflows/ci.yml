@@ -50,6 +50,14 @@ jobs:
           output=$(node verifier/verify.mjs --offline --all --network mainnet "$receipts") || status=$?
           printf '%s\n' "$output"
           [[ "$status" -eq 0 && "${output%%$'\n'*}" == 'CHECKED OFFLINE' ]]
+      # Offline only: testnet is reset from time to time, and then its transactions are gone.
+      - name: published testnet packages (offline CLI)
+        shell: bash
+        run: |
+          status=0
+          output=$(node verifier/verify.mjs --offline --all --network testnet contributions/receipts/testnet) || status=$?
+          printf '%s\n' "$output"
+          [[ "$status" -eq 0 && "${output%%$'\n'*}" == 'CHECKED OFFLINE' ]]
       - name: vespi-connect MCP server (install, schema and stdio tests)
         shell: bash
         run: |
