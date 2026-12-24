@@ -270,6 +270,8 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect AGREE in the same ledger with the same application order (completed) | REJECTED anchor-order-mismatch |
 | Connect Same ledger with two close times (agreement) | REJECTED close-time-mismatch |
 | Connect Same ledger with two close times (completed) | REJECTED close-time-mismatch |
+| Connect AGREE in the next ledger, in the same second (agreement) | CHECKED OFFLINE |
+| Connect AGREE in the next ledger, in the same second (completed) | CHECKED OFFLINE |
 | Connect First transaction of its ledger (agreement) | CHECKED OFFLINE |
 | Connect First transaction of its ledger (completed) | CHECKED OFFLINE |
 | Connect AGREE without a close time (agreement) | REJECTED invalid-manifest-entry |
@@ -416,6 +418,8 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect Entry with an assignment (completed) | REJECTED invalid-manifest-entry |
 | Connect Entry without an application order (agreement) | REJECTED invalid-manifest-entry |
 | Connect Entry without an application order (completed) | REJECTED invalid-manifest-entry |
+| Connect Application order zero (agreement) | REJECTED invalid-transaction-entry |
+| Connect Application order zero (completed) | REJECTED invalid-transaction-entry |
 | Connect Negative application order (agreement) | REJECTED invalid-transaction-entry |
 | Connect Negative application order (completed) | REJECTED invalid-transaction-entry |
 | Connect Fractional application order (agreement) | REJECTED invalid-transaction-entry |
@@ -518,7 +522,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | expected-root-mismatch | Wrong expected root |
 | transaction-count-mismatch | Incomplete transaction list |
 | invalid-manifest-entry | Unexpected manifest field |
-| invalid-transaction-entry | Connect Negative application order (agreement) |
+| invalid-transaction-entry | Connect Application order zero (agreement) |
 | wrong-network | Wrong network |
 | manifest-mismatch | Anchor metadata mismatch |
 | duplicate-receipt | Duplicate step |
@@ -562,7 +566,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | usage | RPC together with offline |
 | invalid-batch | Empty batch |
 
-## Condition and coverage mutants (140/145 killed)
+## Condition and coverage mutants (141/146 killed)
 
 | Mutation | Test or survivor explanation |
 | --- | --- |
@@ -612,8 +616,9 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | terms file digest | Connect Published terms altered (agreement) |
 | receipt version read from the receipt | Version 2 receipt in a version 1 package |
 | application order is an integer | Connect Fractional application order (agreement) |
-| application order is not negative | Connect Negative application order (agreement) |
-| application order may be zero | Connect First transaction of its ledger (agreement) |
+| application order is positive | Connect Negative application order (agreement) |
+| application order is not zero | Connect Application order zero (agreement) |
+| application order may be one | Connect First transaction of its ledger (agreement) |
 | terms matched to the chain | Connect Index and terms file replaced together (agreement) |
 | signed bound read from the envelope | Connect valid (agreement) |
 | signed bumpTo read from the envelope | Connect AGREE bumps the sequence (agreement) |

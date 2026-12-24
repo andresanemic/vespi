@@ -42,7 +42,8 @@ async function readApplicationOrder(tx, rpc, get) {
   const response = await get(rpc, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: { hash: tx.hash } }) });
   const result = response.ok ? (await response.json()).result : undefined;
-  if (result?.status !== 'SUCCESS' || !Number.isSafeInteger(result.applicationOrder)) {
+  if (result?.status !== 'SUCCESS' || !Number.isSafeInteger(result.applicationOrder)
+    || result.applicationOrder < 1) {
     throw new Error('Stellar RPC does not report the application order of ' + tx.hash);
   }
   if (result.envelopeXdr !== tx.envelope_xdr || result.ledger !== tx.ledger) {

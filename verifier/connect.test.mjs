@@ -272,6 +272,7 @@ test('the exporter builds the partial package of the same agreement', async () =
   const build = options => buildAgreementPackage({ evidence, root, rpc: RPC, policyLimits: limits, request, ...options });
   for (const [options, message] of [
     [{ rpcReply: () => ({ status: 'NOT_FOUND', applicationOrder: 0 }) }, /does not report the application order/],
+    [{ rpcReply: () => ({ applicationOrder: 0 }) }, /does not report the application order/],
     [{ rpcRespond: () => ({ ok: false, status: 503 }) }, /does not report the application order/],
     [{ rpcReply: () => ({ ledger: 1 }) }, /disagree/],
     [{ rpcReply: () => ({ envelopeXdr: 'AAAA' }) }, /disagree/],

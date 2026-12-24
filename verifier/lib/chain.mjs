@@ -243,7 +243,7 @@ async function readContents(version, readIndexFile, path, givenPath, seen, expec
     const tx = transactions[position];
     check(hasFields(step, !connect && position === 1 && Object.hasOwn(step, 'assignment') ? STEP_FIELDS + ' assignment' : STEP_FIELDS)
       && hasFields(tx, connect ? TX_FIELDS + ' applicationOrder' : TX_FIELDS), 'invalid-manifest-entry');
-    check(!connect || (Number.isSafeInteger(tx.applicationOrder) && tx.applicationOrder >= 0), 'invalid-transaction-entry');
+    check(!connect || (Number.isSafeInteger(tx.applicationOrder) && tx.applicationOrder >= 1), 'invalid-transaction-entry');
     try {
       buildIndexEntry({ digest: tx.digest, network: index.network, txHash: tx.txHash, ledger: tx.ledger,
         envelopeXdr: tx.envelopeXdr, rehearsal: false });
