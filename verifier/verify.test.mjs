@@ -729,6 +729,18 @@ test('contribution evidence', async t => {
     assert.equal(result.status, code, result.stderr + result.stdout);
     assert.equal(result.stdout.split(/\r?\n/)[0], expected);
   }
+  await t.test('reading an answer stops at the limit, however much is still coming', async () => {
+    let sent = 0;
+    const chunk = new Uint8Array(64 * 1024).fill(32);
+    const { lines, code } = await run([sample], async () => new Response(new ReadableStream({
+      pull(controller) {
+        if ((sent += chunk.length) > 16 * 1024 * 1024) controller.close();
+        else controller.enqueue(chunk);
+      },
+    })));
+    assert.deepEqual([lines[0], code], ['UNAVAILABLE', 2]);
+    assert.ok(sent < 5 * 1024 * 1024, `${sent} bytes read`);
+  });
   await t.test('running the library directly never looks like a pass', () => {
     const direct = spawnSync(process.execPath, [fileURLToPath(new URL('./lib/chain.mjs', import.meta.url)), 'any'], { encoding: 'utf8' });
     assert.equal(direct.status, 1);

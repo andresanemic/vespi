@@ -196,6 +196,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Horizon successful at step 0 | REJECTED transaction-failed |
 | Horizon HTTP 404 at step 0 | REJECTED transaction-not-found |
 | Horizon HTTP 503 at step 0 | UNAVAILABLE |
+| Horizon answer without end at step 0 | UNAVAILABLE |
 | Horizon redirect at step 0 | UNAVAILABLE |
 | Actor signature at step 1 | REJECTED actor-signature-invalid |
 | Sponsor signature at step 1 | REJECTED sponsor-signature-invalid |
@@ -217,6 +218,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Horizon successful at step 1 | REJECTED transaction-failed |
 | Horizon HTTP 404 at step 1 | REJECTED transaction-not-found |
 | Horizon HTTP 503 at step 1 | UNAVAILABLE |
+| Horizon answer without end at step 1 | UNAVAILABLE |
 | Horizon redirect at step 1 | UNAVAILABLE |
 | Actor signature at step 2 | REJECTED actor-signature-invalid |
 | Sponsor signature at step 2 | REJECTED sponsor-signature-invalid |
@@ -238,6 +240,7 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Horizon successful at step 2 | REJECTED transaction-failed |
 | Horizon HTTP 404 at step 2 | REJECTED transaction-not-found |
 | Horizon HTTP 503 at step 2 | UNAVAILABLE |
+| Horizon answer without end at step 2 | UNAVAILABLE |
 | Horizon redirect at step 2 | UNAVAILABLE |
 | README.md symlink | REJECTED unsafe-file |
 | index.json symlink | REJECTED unsafe-file |
@@ -474,6 +477,10 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect RPC is down (completed) | VERIFIED |
 | Connect RPC answers with an error (agreement) | VERIFIED |
 | Connect RPC answers with an error (completed) | VERIFIED |
+| Connect Horizon answers without end (agreement) | UNAVAILABLE |
+| Connect Horizon answers without end (completed) | UNAVAILABLE |
+| Connect RPC answers without end (agreement) | VERIFIED |
+| Connect RPC answers without end (completed) | VERIFIED |
 | Connect RPC answers without applicationOrder (agreement) | VERIFIED |
 | Connect RPC answers without applicationOrder (completed) | VERIFIED |
 | Connect RPC answers without envelopeXdr (agreement) | VERIFIED |
