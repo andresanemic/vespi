@@ -71,6 +71,9 @@ The app tests passed in CI on December 24, on the version of the app that is liv
 
 Publishing agreements as evidence, the full four-step chain from need to acceptance, and the first team agreement on Stellar mainnet once the security review passes.
 
+- Video: [Week 2 video, posted natively on X](https://x.com/andresanemic/status/2136135475438006543)
+- X post: [https://x.com/andresanemic/status/2136135475438006543](https://x.com/andresanemic/status/2136135475438006543)
+
 ## Vespi Connect · Instawards Chile 2 · Week 1
 
 December 7–11, 2026 · Updated December 18, 2026 · Evidence checked through December 18, 2026
