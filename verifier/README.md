@@ -23,7 +23,7 @@ A contribution entry can include an `assignment` with the requester's SEP-53 sig
 
 A package whose `index.json` says `version: 2` holds an agreement that two accounts signed before the work started: a REQUEST that names the other account, its AGREE, and later the deliveries and the ACCEPT. The rules are in [`docs/CONTRIBUTIONS_CONNECT_V1.md`](../docs/CONTRIBUTIONS_CONNECT_V1.md). The version in the index picks the rules, and a package is never read again under the other version's rules. Version 1 packages give the same output as before.
 
-No Connect receipt is signed on mainnet yet. The check on testnet of how time bounds apply to a fee-bump anchor has to be done first. The examples in this repository use generated accounts and simulated ledgers, so they verify offline only:
+No Connect receipt is signed on mainnet yet. The check on testnet of how time bounds apply to a fee-bump anchor has to be done first. One real testnet agreement is in this repository; [Vectors and tests](#vectors-and-tests) has the command to check it. The other examples use generated accounts and simulated ledgers, so they verify offline only:
 
 ~~~sh
 node verifier/verify.mjs --offline verifier/vectors/connect/agreement
@@ -66,11 +66,19 @@ The verifier uses only `@stellar/stellar-sdk/base` from the pinned SDK and Node'
 
 [`vectors/connect/`](vectors/connect) has two package directories, `agreement` and `completed`, and one file per case in `cases/`. Each case gives the expected first line of `--offline` and the files of its packages: the partial package and the complete chain when the rule applies to both, with the same REQUEST and AGREE. `request-without-agree.json` has the ledger record of a named REQUEST that nobody accepted, next to the bytes only the two parties hold. The suite checks that the record shows what the contract lists and nothing about the named account or the terms. `npm run vectors --prefix verifier` writes all of them again with new accounts.
 
-`contributions/scripts/contributions-export.mjs` has an agreement mode that captures a partial package from testnet. It reads the receipts and terms from a local test index, takes the transactions from Horizon and their order from RPC, and writes a package only if this verifier reads it as an agreement. It has run against simulated sources only:
+`contributions/scripts/contributions-export.mjs` has an agreement mode that captures a partial package from testnet. It reads the receipts and terms from a local test index, takes the transactions from Horizon and their order from RPC, and writes a package only if this verifier reads it as an agreement. Its dependencies are installed with `npm ci --prefix contributions --ignore-scripts`. We used it for the [testnet agreement of Week 2](../contributions/receipts/testnet/cfe7be732b77c5fdb5a4343d9f7c2bafeed0b4e718d0ae7281d51b1feda54087), signed by two accounts the team created for that test:
 
 ~~~sh
 node contributions/scripts/contributions-export.mjs --network testnet --chain ROOT --agreement EVIDENCE_DIRECTORY --rpc RPC_URL --max-fee-stroops MAX --valid-from START --expires-at END --out OUTPUT_DIRECTORY
 ~~~
+
+To check that agreement yourself:
+
+~~~sh
+node verifier/verify.mjs --network testnet --rpc https://soroban-testnet.stellar.org contributions/receipts/testnet/cfe7be732b77c5fdb5a4343d9f7c2bafeed0b4e718d0ae7281d51b1feda54087
+~~~
+
+It answers `VERIFIED` with evidence class `agreement`. RPC servers keep the order of transactions for about 7 days, so later that line says the source gave no usable answer. Testnet is also reset from time to time, and after a reset the online check can't find the transactions. `--offline` keeps checking the signed bytes, the signatures and the chain rules.
 
 Run `npm test --prefix verifier` for generated chains and simulated Horizon.
 Run `npm run record --prefix verifier` to reproduce [RESULTS.md](RESULTS.md).

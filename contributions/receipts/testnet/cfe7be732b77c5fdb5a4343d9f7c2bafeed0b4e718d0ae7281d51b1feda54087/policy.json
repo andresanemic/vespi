@@ -1,0 +1,7 @@
+{
+  "network": "stellar:testnet",
+  "sponsor": "GBAM2FATCRJNIWO6OC67HXLKIYEYC4O73GAMPEJNB6M5VGF5XZUZUHMG",
+  "maxFeeStroops": 10000,
+  "validFrom": "2026-12-23T00:00:00Z",
+  "expiresAt": "2026-12-31T00:00:00Z"
+}
