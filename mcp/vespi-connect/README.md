@@ -66,7 +66,7 @@ We have not tested desktop or editor applications.
 
 ## Examples
 
-The outputs below are what the commands printed on 2026-12-18. The two read tools ran against a local API with sample data, because the public one was not released yet. Until it is, those two commands answer `UNAVAILABLE`. The sample root, transactions and package do not exist on Stellar.
+The outputs below are what the commands printed on 2026-12-18. The two read tools ran against a local API with sample data. The sample root, transactions and package do not exist on Stellar. The public API has been live since 2026-12-24. That day it had no open needs and no published agreements, so `search_needs` answered `"needs": []` and `get_receipt_reference` answered `not_found`.
 
 ### `search_needs`
 
