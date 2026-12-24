@@ -150,8 +150,8 @@ function matchConnectTerms(request, { terms, digest, network }) {
   return { ok: true, reason: null };
 }
 
-// One entry per receipt, in chain order: `kind`, `ledger`, `applicationOrder`, `closedAt` in milliseconds, and
-// `bumpTo` and `maxTime` (seconds) as signed in the inner transaction. The REQUEST comes first.
+// One entry per receipt, in chain order: `kind`, `ledger`, `applicationOrder`, `closedAt` in milliseconds, already
+// rounded down to a whole second by the caller, and `bumpTo` and `maxTime` (seconds) as signed in the inner transaction. The REQUEST comes first.
 function verifyConnectAnchors(anchors) {
   const fail = reason => ({ ok: false, reason });
   for (const [position, anchor] of anchors.entries()) {

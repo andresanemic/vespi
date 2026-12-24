@@ -177,6 +177,8 @@ const rows = [
       request.closedAt = request.closedAt.replace('Z', '.900Z');
       agree.closedAt = agree.closedAt.replace('Z', '.100Z');
     } }, 'both'],
+  ['AGREE closes 604800 seconds after the REQUEST, with a fraction', OK, { step: at(AGREE, { gap: LIMIT, maxTime: bound(LIMIT) }),
+    edit: ({ transactions }) => { transactions[AGREE].closedAt = transactions[AGREE].closedAt.replace('Z', '.900Z'); } }, 'both'],
   ['First transaction of its ledger', OK, { step: at(0, { order: 1 }) }, 'both'],
   ['AGREE without a close time', 'invalid-manifest-entry', { edit: ({ transactions }) => { delete transactions[AGREE].closedAt; } }, 'both'],
   ['AGREE with a malformed close time', 'invalid-close-time', { edit: closedAt(AGREE, '2026-12-21 17:00:00') }, 'both'],

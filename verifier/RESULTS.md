@@ -276,6 +276,8 @@ An `agreement` result shows that two accounts signed the same terms. It does not
 | Connect AGREE in an earlier ledger, in the same second (completed) | REJECTED anchor-order-mismatch |
 | Connect AGREE in the next ledger, in the same second with a smaller fraction (agreement) | CHECKED OFFLINE |
 | Connect AGREE in the next ledger, in the same second with a smaller fraction (completed) | CHECKED OFFLINE |
+| Connect AGREE closes 604800 seconds after the REQUEST, with a fraction (agreement) | CHECKED OFFLINE |
+| Connect AGREE closes 604800 seconds after the REQUEST, with a fraction (completed) | CHECKED OFFLINE |
 | Connect First transaction of its ledger (agreement) | CHECKED OFFLINE |
 | Connect First transaction of its ledger (completed) | CHECKED OFFLINE |
 | Connect AGREE without a close time (agreement) | REJECTED invalid-manifest-entry |
@@ -798,8 +800,8 @@ A mutant counts as killed only when every package of the case detects it, the pa
 | order only between the first two steps | Connect ACCEPT in an earlier ledger (completed) |
 | one close time per ledger only on the agreement | Connect CONTRIBUTE in the ledger of the previous step with another close time (completed) |
 | limit of 7 days | Connect AGREE closes 604801 seconds after the REQUEST (agreement); Connect AGREE closes 604801 seconds after the REQUEST (completed); Connect AGREE closes 604801 seconds after the REQUEST with a later bound (agreement); Connect AGREE closes 604801 seconds after the REQUEST with a later bound (completed) |
-| limit is inclusive | Connect AGREE closes 604800 seconds after the REQUEST (agreement); Connect AGREE closes 604800 seconds after the REQUEST (completed) |
-| limit in seconds | Connect AGREE closes 604800 seconds after the REQUEST (agreement); Connect AGREE closes 604800 seconds after the REQUEST (completed) |
+| limit is inclusive | Connect AGREE closes 604800 seconds after the REQUEST (agreement); Connect AGREE closes 604800 seconds after the REQUEST (completed); Connect AGREE closes 604800 seconds after the REQUEST, with a fraction (agreement); Connect AGREE closes 604800 seconds after the REQUEST, with a fraction (completed) |
+| limit in seconds | Connect AGREE closes 604800 seconds after the REQUEST (agreement); Connect AGREE closes 604800 seconds after the REQUEST (completed); Connect AGREE closes 604800 seconds after the REQUEST, with a fraction (agreement); Connect AGREE closes 604800 seconds after the REQUEST, with a fraction (completed) |
 | limit only for the agreement | Connect CONTRIBUTE more than 7 days after the REQUEST (completed) |
 | bounded agreement (AGREE with maxTime zero) | Connect AGREE with maxTime zero (agreement); Connect AGREE with maxTime zero (completed) |
 | bounded agreement (AGREE without time bounds) | Connect AGREE without time bounds (agreement); Connect AGREE without time bounds (completed) |
